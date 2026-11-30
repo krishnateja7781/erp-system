@@ -5,7 +5,7 @@ import * as React from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
-import Link from 'next/link';
+import Link from '@/components/app-link';
 
 import { Button } from "@/components/ui/button";
 import {
@@ -19,7 +19,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, LogIn, GraduationCap } from "lucide-react";
+import { Loader2, LogIn, GraduationCap, Eye, EyeOff } from "lucide-react";
+import { safeNextPath } from "@/lib/safe-redirect";
 
 const formSchema = z.object({
   email: z.string().email({ message: "Please enter a valid email address" }).trim().toLowerCase(),
@@ -29,6 +30,7 @@ const formSchema = z.object({
 export function LoginForm() {
   const { toast } = useToast();
   const [isLoading, setIsLoading] = React.useState(false);
+  const [showPassword, setShowPassword] = React.useState(false);
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -79,8 +81,9 @@ export function LoginForm() {
       // on a fresh full HTTP request. Middleware will detect the role and route correctly.
       // Return to the page the user originally asked for (same-site paths only);
       // middleware still enforces that the role may open it.
-      const next = new URLSearchParams(window.location.search).get('next');
-      if (next && next.startsWith('/') && !next.startsWith('//')) {
+      const nextParam = new URLSearchParams(window.location.search).get('next');
+      const next = safeNextPath(nextParam, window.location.origin);
+      if (nextParam && next !== '/') {
         window.location.href = next;
         return;
       }
@@ -141,10 +144,28 @@ export function LoginForm() {
                 <FormItem>
                   <div className="flex items-center justify-between">
                     <FormLabel>Password</FormLabel>
-                    <Link href="/forgot-password" className="text-xs text-primary hover:underline">Forgot password?</Link>
+                    <Link href="/forgot-password" className="inline-block py-2 text-xs text-primary hover:underline">Forgot password?</Link>
                   </div>
                   <FormControl>
-                    <Input type="password" placeholder="Enter your password" autoComplete="new-password" {...field} />
+                    <div className="relative">
+                      <Input
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Enter your password"
+                        autoComplete="new-password"
+                        className="pr-10"
+                        {...field}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        aria-pressed={showPassword}
+                        title={showPassword ? "Hide password" : "Show password"}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -169,13 +190,16 @@ export function LoginForm() {
       <CardFooter className="flex flex-col gap-2 text-sm text-center">
         <p className="text-muted-foreground">
           New Student?&nbsp;
-          <Link href="/signup" className="text-primary hover:underline font-medium">
+          <Link href="/signup" className="inline-block py-2 text-primary hover:underline font-medium">
             Create an account
           </Link>
         </p>
         <p className="text-muted-foreground">OR</p>
-        <Link href="/admin-signup" className="text-primary hover:underline font-medium">
+        <Link href="/admin-signup" className="inline-block py-2 text-primary hover:underline font-medium">
           Register as Admin
+        </Link>
+        <Link href="/privacy" className="inline-block py-2 mt-2 text-xs text-muted-foreground hover:underline">
+          Privacy notice
         </Link>
       </CardFooter>
     </Card>

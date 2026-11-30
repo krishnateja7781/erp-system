@@ -1,6 +1,6 @@
 -- =============================================================================
 -- EduERP — 05_seed.sql
--- Reference data and scheduled jobs. Safe to re-run.
+-- Reference data and the daily maintenance schedule. Safe to re-run.
 -- User accounts are NOT created here: create the first super admin from the
 -- /admin-signup page (allowed only while no super admin exists).
 -- =============================================================================
@@ -8,11 +8,10 @@
 -- Current academic term.
 select public.ensure_current_term();
 
--- Default fee amounts (edit to match the institution; program-specific rows override these).
-insert into public.fee_structures (program, fee_type, study_year, amount) values
-  (null, 'college', null, 150000),
-  (null, 'hostel',  null,  50000)
-on conflict do nothing;
+-- Fee amounts are NOT seeded: set the institution's real amounts in fee_structures
+-- (program / study_year null = applies to all), e.g.
+--   insert into public.fee_structures (program, fee_type, study_year, amount) values (null, 'college', null, <amount>);
+-- Fee demands are billed automatically once an amount exists.
 
 -- Bill current-year fee demands for any existing students.
 select public.generate_fee_demands(null);
@@ -29,23 +28,25 @@ update public.fee_payments           set receipt_no     = public.ref_number('RCP
 update public.hostel_allocations     set allotment_no   = public.ref_number('HAL', 'allotment_no_seq', 6)     where allotment_no is null;
 update public.hostel_complaints      set ticket_no      = public.ref_number('HCT', 'complaint_no_seq', 6)     where ticket_no is null;
 update public.book_issues            set issue_no       = public.ref_number('LIB', 'issue_no_seq', 6)         where issue_no is null;
-update public.placement_applications set application_no = public.ref_number('APP', 'application_no_seq', 6)   where application_no is null;
 update public.exams e set exam_code = c.code || '-' || public.exam_session_code(e.exam_type) || '-' || e.academic_year || '-' || e.semester
   from public.courses c where c.id = e.course_id and e.exam_code is null;
 
--- Daily maintenance at 01:00 (closes expired drives, overdue/fee/attendance reminders, cleanup).
+-- Daily maintenance at 01:00 (completes past exams, overdue/fee/attendance reminders, cleanup).
 -- Requires the pg_cron extension (Supabase: Database → Extensions → pg_cron).
 do $$
 begin
   if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
     create extension if not exists pg_cron;
-    perform cron.unschedule(jobid) from cron.job where jobname = 'eduerp-daily-maintenance';
+    begin
+      perform cron.unschedule('eduerp-daily-maintenance');
+    exception when others then null;  -- not scheduled yet
+    end;
     perform cron.schedule('eduerp-daily-maintenance', '0 1 * * *', 'select public.run_daily_maintenance()');
   else
     raise notice 'pg_cron not available — schedule "select public.run_daily_maintenance()" daily by other means.';
   end if;
 exception when others then
-  raise notice 'Could not schedule maintenance job: %', sqlerrm;
+  raise notice 'Could not schedule daily maintenance: %', sqlerrm;
 end;
 $$;
 

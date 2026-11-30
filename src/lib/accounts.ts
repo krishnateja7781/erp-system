@@ -3,7 +3,9 @@
  * functions are not exposed as callable endpoints; callers must authorize first).
  */
 import { createServiceRoleClient } from '@/lib/supabase';
-import { generatePassword } from '@/lib/utils';
+import { generateTempPassword } from '@/lib/utils';
+import { publicError } from '@/lib/errors';
+import { PRIVACY_NOTICE_VERSION } from '@/lib/privacy/policy';
 
 export interface StudentRecordInput {
   firstName?: string;
@@ -30,7 +32,12 @@ export interface StudentRecordInput {
   bloodGroup?: string;
 }
 
-export async function createStudentRecord(data: StudentRecordInput) {
+/**
+ * `selfRegistered`: the student chose their own password on the public signup
+ * form. Otherwise (admin-created) any supplied password is ignored, a random one
+ * is issued, and the account must change it on first login.
+ */
+export async function createStudentRecord(data: StudentRecordInput, opts: { selfRegistered?: boolean; privacyAccepted?: boolean } = {}) {
   const admin = await createServiceRoleClient();
 
   // College IDs are always generated (12 chars, e.g. ENG26CS00442) — never chosen by the caller.
@@ -44,12 +51,23 @@ export async function createStudentRecord(data: StudentRecordInput) {
   const collegeId: string = generated;
 
   const email = (data.email || `${collegeId.toLowerCase()}@student.edu.in`).trim().toLowerCase();
-  const password = data.password || generatePassword(data.firstName || data.fullName || 'Student', data.dob || '') || `Stu@${Math.random().toString(36).slice(2, 10)}`;
+  const selfRegistered = !!opts.selfRegistered && !!data.password;
+  const password = selfRegistered ? String(data.password) : generateTempPassword();
   const fullName =
     (data.firstName ? `${data.firstName} ${data.lastName || ''}` : data.name || data.fullName || 'Student').trim();
 
-  const { data: authData, error: authError } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (authError) return { success: false, error: authError.message };
+  const { data: authData, error: authError } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    // Read by src/proxy.ts: admin-issued passwords must be changed at first login, and
+    // the privacy notice must be accepted (unless accepted at signup / by a guardian).
+    app_metadata: {
+      ...(selfRegistered ? {} : { must_change_password: true }),
+      ...(opts.privacyAccepted ? { privacy_notice_version: PRIVACY_NOTICE_VERSION, privacy_accepted_at: new Date().toISOString() } : {}),
+    },
+  });
+  if (authError) return { success: false, error: publicError(authError) };
   const userId = authData.user.id;
 
   const { error: profileError } = await admin.from('profiles').insert({
@@ -65,7 +83,7 @@ export async function createStudentRecord(data: StudentRecordInput) {
   });
   if (profileError) {
     await admin.auth.admin.deleteUser(userId);
-    return { success: false, error: profileError.message };
+    return { success: false, error: publicError(profileError) };
   }
 
   const semester = parseInt(String(data.semester ?? ''), 10) || 1;
@@ -90,8 +108,9 @@ export async function createStudentRecord(data: StudentRecordInput) {
   if (studentError) {
     // profiles row cascades from auth.users deletion
     await admin.auth.admin.deleteUser(userId);
-    return { success: false, error: studentError.message };
+    return { success: false, error: publicError(studentError) };
   }
 
-  return { success: true, message: `Student successfully created! Email: ${email}`, studentId: collegeId, password, email };
+  // Only an admin-issued temporary password is handed back (for the admin to pass on).
+  return { success: true, message: `Student successfully created! Email: ${email}`, studentId: collegeId, userId, password: selfRegistered ? undefined : password, email };
 }

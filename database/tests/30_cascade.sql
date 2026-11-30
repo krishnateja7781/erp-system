@@ -11,7 +11,7 @@ update teachers set status = 'Terminated' where id = '10000000-0000-0000-0000-00
 select pg_temp.check((select status = 'Terminated' from teachers where id = '10000000-0000-0000-0000-000000000001'), 'staff status Terminated accepted');
 update teachers set status = 'Active';
 
--- give student 2 everything: fee + payment, hostel bed, open library loan, application, classroom membership
+-- give student 2 everything: fee + payment, hostel bed, open library loan, classroom membership
 select record_fee_payment('20000000-0000-0000-0000-000000000002', 'hostel', 1, 1000, 'Cash', null, null, null);
 insert into hostel_rooms (id, hostel_id, room_number, capacity) values ('51000000-0000-0000-0000-0000000000bb', '50000000-0000-0000-0000-000000000001', '201', 2);
 select allocate_hostel_room('51000000-0000-0000-0000-0000000000bb', '20000000-0000-0000-0000-000000000002');

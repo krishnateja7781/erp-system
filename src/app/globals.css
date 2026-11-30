@@ -187,24 +187,11 @@ body {
   .animate-fade-in {
     animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .animate-slide-up {
-    animation: slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  .animate-slide-down {
-    animation: slideDown 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-  }
   .animate-scale-in {
     animation: scaleIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .animate-shimmer {
-    animation: shimmer 2s linear infinite;
-    background-size: 200% 100%;
-  }
   .animate-pulse-subtle {
     animation: pulseSoft 2s ease-in-out infinite;
-  }
-  .animate-float {
-    animation: float 3s ease-in-out infinite;
   }
 }
 
@@ -212,41 +199,18 @@ body {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes slideDown {
-  from { opacity: 0; transform: translateY(-12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
 @keyframes scaleIn {
   from { opacity: 0; transform: scale(0.96); }
   to { opacity: 1; transform: scale(1); }
-}
-@keyframes shimmer {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
 }
 @keyframes pulseSoft {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.7; }
 }
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
 
 /* ─── Premium Component Classes ───────────────────────── */
 
 @layer components {
-  /* Glass surface */
-  .glass {
-    @apply bg-card/70 backdrop-blur-xl border border-border/40 shadow-sm;
-  }
-  .glass-strong {
-    @apply bg-card/85 backdrop-blur-2xl border border-border/50;
-  }
 
   /* ── Gradient Stat Cards ── */
   .stat-card {
@@ -273,14 +237,6 @@ body {
     background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
     color: white;
   }
-  .stat-card-rose {
-    background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
-    color: white;
-  }
-  .stat-card-cyan {
-    background: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
-    color: white;
-  }
   .stat-card::after {
     content: '';
     position: absolute;
@@ -299,20 +255,6 @@ body {
            transition-all duration-300 ease-out
            hover:shadow-[0_8px_40px_rgba(0,0,0,0.1)]
            hover:-translate-y-0.5;
-  }
-
-  /* Page structure */
-  .page-header {
-    @apply flex items-center justify-between flex-wrap gap-4 mb-8;
-  }
-  .page-title {
-    @apply text-2xl font-bold tracking-tight text-foreground;
-  }
-  .page-subtitle {
-    @apply text-sm text-muted-foreground mt-0.5 leading-relaxed;
-  }
-  .section-title {
-    @apply text-base font-semibold tracking-tight text-foreground;
   }
 
   /* Dashboard hero header */
@@ -342,13 +284,6 @@ body {
     pointer-events: none;
   }
 
-  /* Page background pattern */
-  .page-pattern {
-    @apply relative;
-    background-image: radial-gradient(circle at 1px 1px, hsl(var(--border)/0.3) 1px, transparent 0);
-    background-size: 40px 40px;
-  }
-
   /* Empty state */
   .empty-state {
     @apply flex flex-col items-center justify-center py-16 text-center;
@@ -362,117 +297,14 @@ body {
   .empty-state-text {
     @apply text-sm text-muted-foreground mt-1 max-w-xs;
   }
-
-  /* Icon containers */
-  .icon-container {
-    @apply flex items-center justify-center rounded-xl flex-shrink-0;
-  }
-  .icon-container-sm {
-    @apply icon-container h-8 w-8;
-  }
   .icon-container-md {
-    @apply icon-container h-10 w-10;
-  }
-  .icon-container-lg {
-    @apply icon-container h-12 w-12;
-  }
-
-  /* Badge dot */
-  .badge-dot {
-    @apply h-2 w-2 rounded-full;
-  }
-  .badge-dot-success {
-    @apply badge-dot bg-emerald-500;
-  }
-  .badge-dot-warning {
-    @apply badge-dot bg-amber-500;
-  }
-  .badge-dot-destructive {
-    @apply badge-dot bg-red-500;
-  }
-
-  /* Data table rows */
-  .table-row-hover {
-    @apply transition-colors duration-150 hover:bg-muted/40;
+    @apply flex items-center justify-center rounded-xl flex-shrink-0 h-10 w-10;
   }
 
   /* Skeleton loading */
   .skeleton {
     @apply animate-pulse rounded-lg bg-muted/60;
   }
-  .skeleton-text {
-    @apply skeleton h-4 w-3/4;
-  }
-  .skeleton-card {
-    @apply skeleton h-32 w-full rounded-2xl;
-  }
-
-  /* Gradient text */
-  .gradient-text {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-primary via-blue-600 to-violet-600;
-  }
-
-  /* Premium divider */
-  .divider-gradient {
-    @apply h-px w-full bg-gradient-to-r from-transparent via-border to-transparent;
-  }
-
-  /* Premium input group */
-  .input-group {
-    @apply space-y-1.5;
-  }
-  .input-label {
-    @apply text-sm font-medium text-foreground;
-  }
-
-  /* Status indicator */
-  .status-online {
-    @apply relative after:absolute after:bottom-0 after:right-0 after:h-3 after:w-3
-           after:rounded-full after:border-2 after:border-card after:bg-emerald-500;
-  }
-}
-
-/* ─── Animated Gradient Border ────────────────────────── */
-
-.gradient-border-animated {
-  position: relative;
-  padding: 2px;
-  border-radius: 1rem;
-  overflow: hidden;
-  width: 100%;
-  max-width: 500px;
-  box-sizing: border-box;
-}
-
-.gradient-border-animated::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  margin: -2px;
-  border-radius: inherit;
-  background: conic-gradient(
-    from 0deg at 50% 50%,
-    hsl(var(--primary)),
-    hsl(var(--chart-2)),
-    hsl(var(--chart-4)),
-    hsl(var(--chart-5)),
-    hsl(var(--primary))
-  );
-  animation: spin-gradient 4s linear infinite;
-}
-
-@keyframes spin-gradient {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-
-.gradient-border-animated > .inner-card-content {
-  background-color: hsl(var(--card));
-  border-radius: calc(1rem - 2px);
-  width: 100%;
-  height: 100%;
-  box-sizing: border-box;
 }
 
 /* ─── Role Avatar Styles ──────────────────────────────── */
@@ -813,7 +645,38 @@ body {
 /* ─── Print ───────────────────────────────────────────── */
 
 @media print {
-  .no-print { display: none !important; }
   body { background: white !important; }
   .stat-card, .card-elevated { box-shadow: none !important; border: 1px solid #e5e7eb !important; background: white !important; color: black !important; }
+}
+
+/* ─── Phones and tablets (iOS Safari, Android Chrome) ───────────────────── */
+
+/* iOS counts 100vh behind the address bar; dvh is the height actually visible. */
+@supports (height: 100dvh) {
+  .min-h-screen { min-height: 100dvh; }
+  .h-screen { height: 100dvh; }
+  .max-h-screen { max-height: 100dvh; }
+}
+
+@media (max-width: 767px) {
+  /* iOS Safari zooms the page into any field under 16px and stays zoomed. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Touch screens: no double-tap zoom delay on controls, no grey tap flash. */
+@media (pointer: coarse) {
+  a, button, [role="button"], input, select, textarea, label {
+    touch-action: manipulation;
+  }
+  html { -webkit-tap-highlight-color: transparent; }
+}
+
+/* Keep rotated phones from enlarging text on their own. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }

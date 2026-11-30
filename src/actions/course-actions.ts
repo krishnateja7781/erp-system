@@ -1,8 +1,10 @@
 'use server';
 
 import { createServiceRoleClient as createServerSupabaseClient } from '@/lib/supabase';
-import { authorize, requireRole } from '@/lib/auth-guard';
+import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
+import { PROGRAMS, BRANCHES } from '@/lib/academic-codes';
 import { fetchAllRows } from '@/lib/db';
+import { publicError } from '@/lib/errors';
 
 const COURSE_ADMINS = ['emp:exam_marks_management'] as const;
 import type { ActionResult } from '@/lib/types';
@@ -65,6 +67,17 @@ export async function saveCourse(payload: CoursePayload): Promise<ActionResult> 
     if (!courseData.courseName || !courseData.program || !courseData.branch || !courseData.semester || !courseData.credits) {
         return { success: false, error: 'Missing required fields.' };
     }
+    const credits = Number(courseData.credits);
+    if (!Number.isFinite(credits) || credits <= 0 || credits > 30) return { success: false, error: 'Credits must be between 1 and 30.' };
+    if (!String(courseData.courseName).trim() || String(courseData.courseName).length > 200) return { success: false, error: 'Enter a course name (up to 200 characters).' };
+    if (id && !isUuid(id)) return { success: false, error: 'Invalid course.' };
+    if (!id) {
+        if (!PROGRAMS.includes(courseData.program) || !(BRANCHES[courseData.program] || []).includes(courseData.branch)) {
+            return { success: false, error: 'Choose a valid program and branch.' };
+        }
+        const sem = Number(courseData.semester);
+        if (!Number.isInteger(sem) || sem < 1 || sem > 12) return { success: false, error: 'Semester must be between 1 and 12.' };
+    }
 
     const supabase = await createServerSupabaseClient();
 
@@ -75,7 +88,7 @@ export async function saveCourse(payload: CoursePayload): Promise<ActionResult> 
               credits: courseData.credits
             }).eq('id', id);
             
-            if (error) return { success: false, error: error.message };
+            if (error) return { success: false, error: publicError(error) };
             return { success: true, message: `Course updated successfully.` };
         } else {
             const { program, branch, semester } = courseData;
@@ -87,20 +100,20 @@ export async function saveCourse(payload: CoursePayload): Promise<ActionResult> 
               semester,
               credits: courseData.credits
             }).select('code').single();
-            if (insertErr) return { success: false, error: insertErr.message };
+            if (insertErr) return { success: false, error: publicError(insertErr) };
             const generatedCourseId = created.code;
 
             return { success: true, message: `Course ${generatedCourseId} created successfully.` };
         }
     } catch (error: any) {
-        return { success: false, error: error.message || 'An unexpected server error occurred while saving the course.' };
+        return { success: false, error: publicError(error, 'An unexpected server error occurred while saving the course.') };
     }
 }
 
 export async function deleteCourse(courseId: string): Promise<ActionResult> {
     const auth = await authorize(...COURSE_ADMINS);
     if (!auth.ok) return { success: false, error: auth.error };
-    if (!courseId) return { success: false, error: 'Course ID is required.' };
+    if (!isUuid(courseId)) return { success: false, error: 'Course ID is required.' };
     try {
         const supabase = await createServerSupabaseClient();
         
@@ -112,7 +125,7 @@ export async function deleteCourse(courseId: string): Promise<ActionResult> {
         const { error } = await supabase.from('courses').delete().eq('id', courseId);
         if (error) {
             if (error.code === '23503') return { success: false, error: 'Cannot delete course. Exams have already been scheduled for it.' };
-            return { success: false, error: error.message };
+            return { success: false, error: publicError(error) };
         }
         
         return { success: true, message: `Course deleted successfully.` };

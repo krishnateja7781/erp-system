@@ -4,6 +4,7 @@ import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, requireStudentAccess, isUuid } from '@/lib/auth-guard';
 import { fetchAllRows } from '@/lib/db';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
 
 /** Backlogs are managed by the exam & marks department and super admins; students read their own. */
 const BACKLOG_STAFF = ['emp:exam_marks_management'] as const;
@@ -87,20 +88,6 @@ function mapSubject(b: any, marks?: any): BacklogSubject {
       }))
       .sort((x, y) => x.attemptDate.localeCompare(y.attemptDate)),
   };
-}
-
-// ── Student ────────────────────────────────────────────────────────────────────
-
-/** Number of ACTIVE backlogs for the signed-in student (drives the sidebar entry). */
-export async function getMyBacklogCount(): Promise<number> {
-  try {
-    const { studentId } = await requireStudentAccess(null);
-    const admin = await createServiceRoleClient();
-    const { count } = await admin.from('backlogs').select('id', { count: 'exact', head: true }).eq('student_id', studentId).eq('status', 'Active');
-    return count || 0;
-  } catch {
-    return 0;
-  }
 }
 
 /** All backlog subjects (active and cleared) for a student; students may only read their own. */
@@ -192,7 +179,7 @@ export async function recordBacklogAttempt(payload: { backlogId: string; see: nu
     p_attempt_date: payload.attemptDate || null,
     p_recorded_by: auth.caller.userId,
   });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   if (data && data.success === false) return { success: false, error: data.error };
   return {
     success: true,

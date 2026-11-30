@@ -100,7 +100,7 @@ select pg_temp.check((get_marks_overview()->>'marks_entered')::int >= 2 and (get
 insert into login_events (user_id, role) values ('0a000000-0000-0000-0000-000000000003', 'student');
 select pg_temp.check((get_admin_dashboard_stats(0)->'recent_logins'->0->>'full_name') = 'Max One', 'recent logins come from login_events');
 
--- maintenance: past exams completed, book due tomorrow, assignment due soon, drive closing in 2 days
+-- maintenance: past exams completed, book due tomorrow, assignment due soon
 insert into exams (course_id, program, branch, semester, exam_type, exam_date) values ('3a000000-0000-0000-0000-000000000001', 'B.Tech', 'MECH', 1, 'IA-1', current_date - 1);
 insert into books (id, title, total_copies, available_copies) values ('7a000000-0000-0000-0000-000000000001', 'Statics', 1, 1);
 select issue_book('7a000000-0000-0000-0000-000000000001', '0a000000-0000-0000-0000-000000000003', 1);
@@ -109,15 +109,10 @@ select join_classroom('MECH777', '0a000000-0000-0000-0000-000000000003');
 select join_classroom('MECH777', '0a000000-0000-0000-0000-000000000004');
 insert into classroom_assignments (id, classroom_id, title, due_date) values ('8b000000-0000-0000-0000-000000000001', '8a000000-0000-0000-0000-000000000001', 'Lab report', now() + interval '6 hours');
 insert into classroom_submissions (assignment_id, classroom_id, student_id) values ('8b000000-0000-0000-0000-000000000001', '8a000000-0000-0000-0000-000000000001', '0a000000-0000-0000-0000-000000000003');
-insert into placement_opportunities (company_name, role_title, deadline) values ('Gearworks', 'Design Engineer', current_date + 2);
-insert into placement_applications (student_id, opportunity_id) select '2a000000-0000-0000-0000-000000000001', id from placement_opportunities where company_name = 'Gearworks';
 
 select pg_temp.check((run_daily_maintenance()->>'completed_exams')::int >= 1, 'maintenance completes past exams');
 select pg_temp.check(exists (select 1 from notifications where user_id = '0a000000-0000-0000-0000-000000000003' and title = 'Library book due tomorrow'), 'due-tomorrow library reminder');
 select pg_temp.check((select count(*) = 1 from notifications where title = 'Assignment due soon: Lab report'), 'assignment reminder only to non-submitter');
-select pg_temp.check(exists (select 1 from notifications where user_id = '0a000000-0000-0000-0000-000000000004' and title = 'Last 2 days to apply: Gearworks')
-                     and not exists (select 1 from notifications where user_id = '0a000000-0000-0000-0000-000000000003' and title = 'Last 2 days to apply: Gearworks'),
-                     'drive deadline reminder skips students who applied');
 
 -- RLS on the new tables
 set role authenticated;

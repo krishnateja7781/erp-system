@@ -42,3 +42,6 @@ logs
 
 # TypeScript cache
 *.tsbuildinfo
+
+# Claude Code local settings (per-machine, may hold permissions)
+.claude/settings.local.json

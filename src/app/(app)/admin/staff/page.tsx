@@ -109,7 +109,7 @@ function StaffTable({
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem className="gap-2 cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => onDelete(s)}>
-                      <Trash2 className="h-4 w-4" /> Delete
+                      <Trash2 className="h-4 w-4" /> Deactivate
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -191,7 +191,7 @@ export default function AdminStaffListPage() {
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     const r = await deleteTeacher(deleteTarget.id);
-    if (r.success) { toast({ title: 'Deleted', description: `${deleteTarget.name} removed.` }); loadStaff(); }
+    if (r.success) { toast({ title: 'Deactivated', description: `${deleteTarget.name} can no longer sign in. Their records are kept.` }); loadStaff(); }
     else toast({ variant: 'destructive', title: 'Error', description: r.error });
     setDeleteTarget(null);
   };
@@ -327,14 +327,14 @@ export default function AdminStaffListPage() {
       <AlertDialog open={!!deleteTarget} onOpenChange={open => { if (!open) setDeleteTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete staff member?</AlertDialogTitle>
+            <AlertDialogTitle>Deactivate staff member?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete <strong>{deleteTarget?.name} ({deleteTarget?.staffId})</strong> and revoke their login access. This cannot be undone.
+              This deactivates <strong>{deleteTarget?.name} ({deleteTarget?.staffId})</strong>. Their sign-in is blocked; marks, fees, attendance and other records are kept. Set their status back to Active to restore access.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={confirmDelete}>Delete</AlertDialogAction>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={confirmDelete}>Deactivate</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -21,13 +21,6 @@ export interface StaffMember {
   status?: string;
 }
 
-export type EmployeeType =
-  | 'fee_management'
-  | 'hostel_management'
-  | 'student_staff_management'
-  | 'exam_marks_management'
-  | 'library_management';
-
 // Generic server action result
 export interface ActionResult {
   success: boolean;
@@ -127,110 +120,6 @@ export interface Student {
   isHosteler?: boolean;
 }
 
-export interface Teacher {
-  id: string;
-  profile_id: string;
-  employee_code: string;
-  department?: string;
-  designation?: string;
-  created_at?: string;
-}
-
-export interface Employee {
-  id: string;
-  profile_id: string;
-  employee_code: string;
-  employee_type: EmployeeType;
-  department?: string;
-  created_at?: string;
-}
-
-export interface Course {
-  id: string;
-  code: string;
-  name: string;
-  program?: string;
-  branch?: string;
-  semester?: number;
-  credits: number;
-  created_at?: string;
-}
-
-export interface Class {
-  id: string;
-  course_id: string;
-  teacher_id?: string;
-  section?: string;
-  academic_year?: string;
-  semester?: number;
-  created_at?: string;
-}
-
-export interface Timetable {
-  id: string;
-  class_id: string;
-  day: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
-  period: number; // 1 to 8
-  room?: string;
-  created_at?: string;
-}
-
-export interface Attendance {
-  id: string;
-  student_id: string;
-  class_id?: string;
-  date: string;
-  period?: number;
-  status: 'present' | 'absent' | 'late';
-  marked_by?: string;
-  created_at?: string;
-}
-
-export interface Mark {
-  id: string;
-  student_id: string;
-  course_id?: string;
-  semester?: number;
-  exam_type: 'IA1' | 'IA2' | 'SEE';
-  marks_obtained?: number;
-  max_marks?: number;
-  grade?: 'O' | 'A+' | 'A' | 'B+' | 'B' | 'C+' | 'C' | 'P' | 'F';
-  grade_points?: number;
-  entered_by?: string;
-  created_at?: string;
-}
-
-export interface Fee {
-  id: string;
-  student_id: string;
-  semester: 1 | 3 | 5 | 7; // Odd semesters only
-  academic_year?: string;
-  base_amount: number;
-  hostel_amount: number;
-  total_amount: number;
-  paid_amount: number;
-  balance: number;
-  status: 'pending' | 'partial' | 'paid';
-  generated_at?: string;
-}
-
-export interface Transaction {
-  id: string;
-  fee_id?: string;
-  student_id?: string;
-  amount: number;
-  payment_mode?: 'online' | 'offline';
-  transaction_ref?: string;
-  status?: 'pending' | 'approved' | 'rejected' | string;
-  submitted_by?: string;
-  approved_by?: string;
-  transaction_id?: string;
-  created_at?: string;
-  // UI-mapped fields from fee-actions
-  date?: string;
-  category?: 'College' | 'Hostel';
-}
-
 export interface ExamSchedule {
   id: string;
   course_id?: string;
@@ -258,65 +147,6 @@ export interface ExamSchedule {
   courseId?: string;
 }
 
-export interface HallTicketRule {
-  id: string;
-  semester?: number;
-  min_attendance_pct: number;
-  min_fees_paid_pct: number;
-  set_by?: string;
-  created_at?: string;
-}
-
-export interface PromotionLog {
-  id: string;
-  student_id: string;
-  from_semester: number;
-  to_semester?: number;
-  from_year: number;
-  to_year?: number;
-  promoted_by?: string;
-  promoted_at?: string;
-  notes?: string;
-}
-
-export interface SnapshotData {
-  marks: Mark[];
-  attendance: Attendance[];
-}
-
-export interface SemesterSnapshot {
-  id: string;
-  student_id: string;
-  semester: number;
-  academic_year?: string;
-  attendance_pct?: number;
-  cgpa?: number;
-  fee_status?: string;
-  fee_paid_amount?: number;
-  snapshot_data?: SnapshotData | any;
-  promoted_at?: string;
-}
-
-export interface HostelRoom {
-  id: string;
-  room_number: string;
-  block?: string;
-  floor?: number;
-  capacity: number;
-  occupied: number;
-  warden_id?: string;
-  created_at?: string;
-}
-
-export interface HostelAllocation {
-  id: string;
-  student_id: string;
-  room_id?: string;
-  from_date?: string;
-  to_date?: string;
-  is_active: boolean;
-}
-
 export interface Complaint {
   id: string;
   student_id: string;
@@ -331,55 +161,6 @@ export interface Complaint {
   status: 'open' | 'in_progress' | 'resolved' | 'Pending' | 'In Progress' | 'Resolved';
   resolved_by?: string;
   created_at?: string;
-}
-
-export interface Placement {
-  id?: string;
-  company_name?: string;
-  role_title?: string;
-  description?: string;
-  package_lpa?: number;
-  deadline?: string;
-  eligible_branches?: string[];
-  eligible_years?: number[];
-  posted_by?: string;
-  created_at?: string;
-  // UI-facing fields mapped from actions
-  company?: string;
-  role?: string;
-  ctc_stipend?: string;
-  minCgpa?: number | null;
-  status?: string;
-  skills?: string[];
-  eligibility?: string;
-  duration?: string;
-  type?: 'placement' | 'internship';
-}
-
-export interface PlacementApplication {
-  id: string;
-  placement_id: string;
-  student_id: string;
-  status: 'applied' | 'shortlisted' | 'selected' | 'rejected';
-  applied_at?: string;
-}
-
-export interface Internship extends Omit<Placement, 'type'> {
-  duration?: string;
-  type?: 'internship';
-}
-
-export interface Application {
-  id: string;
-  opportunityId?: string;
-  opportunityType?: 'placement' | 'internship';
-  company?: string;
-  role?: string;
-  studentId?: string;
-  studentName?: string;
-  studentCollegeId?: string;
-  status: 'Applied' | 'Under Review' | 'Shortlisted' | 'Offer Extended' | 'Offer Accepted' | 'Rejected';
-  appliedAt?: string;
 }
 
 export interface Book {
@@ -397,24 +178,6 @@ export interface Book {
   digital_url?: string;
   source: 'physical' | 'digital' | 'both';
   added_by?: string;
-  created_at?: string;
-}
-
-export interface Resume {
-  id: string;
-  student_id: string;
-  data?: any;
-  pdf_url?: string;
-  updated_at?: string;
-}
-
-export interface Notification {
-  id: string;
-  user_id: string;
-  title: string;
-  message?: string;
-  type?: 'attendance' | 'fee' | 'promotion' | 'exam' | 'general';
-  is_read: boolean;
   created_at?: string;
 }
 
@@ -510,13 +273,3 @@ export interface HallTicketExam {
   endTime?: string;
 }
 
-export interface HostelMenu {
-  id: string;
-  hostel_id: string;
-  day_of_week: 'Sunday' | 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | string;
-  morning_slot: string;
-  afternoon_slot: string;
-  evening_slot: string;
-  dinner_slot: string;
-  created_at?: string;
-}

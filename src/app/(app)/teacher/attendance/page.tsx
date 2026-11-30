@@ -9,13 +9,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
-import { Save, Users, CalendarDays, Loader2, AlertTriangle, Clock, ArrowLeft } from "lucide-react";
+import { Save, Users, CalendarDays, Loader2, AlertTriangle, ArrowLeft } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { getTeacherClasses, getStudentsForClass, getAttendanceForSlot, getTeacherSchedule, getTeacherAttendanceLogs, getMyTeacherId, type StudentForClass, type AttendanceLogEntry } from '@/actions/teacher-actions';
+import { getTeacherClasses, getAttendanceSheet, getTeacherSchedule, getTeacherAttendanceLogs, getMyTeacherId, type StudentForClass, type AttendanceLogEntry } from '@/actions/teacher-actions';
 import type { ScheduleEntry } from '@/lib/types';
 import { saveAttendance } from '@/actions/attendance-actions';
 import { TimetableGrid } from '@/components/shared/TimetableGrid';
-import { isPeriodActive, PERIOD_SLOTS } from '@/lib/utils';
+import { isPeriodActive, PERIOD_SLOTS, todayInInstitution } from '@/lib/utils';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { History, ClipboardCheck, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +38,7 @@ export default function TeacherAttendancePage() {
     const [teacherClasses, setTeacherClasses] = React.useState<TeacherClassInfo[]>([]);
     const [schedule, setSchedule] = React.useState<ScheduleEntry[]>([]);
     const [selectedClassId, setSelectedClassId] = React.useState<string | null>(null);
-    const [selectedDate, setSelectedDate] = React.useState<string>(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = React.useState<string>(todayInInstitution());
     const [selectedPeriod, setSelectedPeriod] = React.useState<number | null>(null);
     const [students, setStudents] = React.useState<StudentForClass[]>([]);
     const [attendanceRecords, setAttendanceRecords] = React.useState<Record<string, AttendanceStatus | null>>({});
@@ -154,10 +154,8 @@ export default function TeacherAttendancePage() {
 
             setIsClassDataLoading(true);
             try {
-                const [fetchedStudents, fetchedAttendance] = await Promise.all([
-                    getStudentsForClass(selectedClassId),
-                    getAttendanceForSlot(selectedClassId, selectedDate, selectedPeriod)
-                ]);
+                // One call loads the roster and any attendance already taken for this period.
+                const { students: fetchedStudents, attendance: fetchedAttendance } = await getAttendanceSheet(selectedClassId, selectedDate, selectedPeriod);
                 setStudents(fetchedStudents);
 
                 const initialRecords: Record<string, AttendanceStatus | null> = {};
@@ -204,6 +202,12 @@ export default function TeacherAttendancePage() {
             ...prev,
             [studentId]: status,
         }));
+        setHasUnsavedChanges(true);
+    };
+
+    /** Marks every student on the roster at once (individual rows can still be changed). */
+    const handleMarkAll = (status: AttendanceStatus) => {
+        setAttendanceRecords(Object.fromEntries(students.map(st => [st.id, status])));
         setHasUnsavedChanges(true);
     };
 
@@ -435,6 +439,12 @@ export default function TeacherAttendancePage() {
                         Attendance Roster
                     </CardTitle>
                     <CardDescription>Mark each student as Present or Absent.</CardDescription>
+                    {students.length > 0 && !isClassDataLoading && (
+                        <div className="flex flex-wrap gap-2 pt-2">
+                            <Button type="button" variant="outline" size="sm" onClick={() => handleMarkAll('Present' as AttendanceStatus)}>Mark all present</Button>
+                            <Button type="button" variant="outline" size="sm" onClick={() => handleMarkAll('Absent' as AttendanceStatus)}>Mark all absent</Button>
+                        </div>
+                    )}
                 </CardHeader>
                 <CardContent>
                     {isClassDataLoading ? (

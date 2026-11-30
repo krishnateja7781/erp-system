@@ -5,10 +5,9 @@ import * as React from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CalendarCheck, BookOpen, Loader2, Edit, AlertTriangle, RefreshCw, Clock } from "lucide-react";
-import Link from "next/link";
+import { CalendarCheck, BookOpen, Edit, AlertTriangle, RefreshCw, Clock } from "lucide-react";
+import Link from '@/components/app-link';
 import { getTeacherDashboardData, type TeacherDashboardData } from '@/actions/dashboard-actions';
-import { getMyTeacherId } from '@/actions/teacher-actions';
 import { Badge } from "@/components/ui/badge";
 
 export default function TeacherDashboardPage() {
@@ -21,16 +20,8 @@ export default function TeacherDashboardPage() {
         setError(null);
 
         try {
-            const teacherProfileId = await getMyTeacherId();
-            if (!teacherProfileId) {
-                setError("Login information not found. Please log in again.");
-                setIsLoading(false);
-                return;
-            }
-            const data = await getTeacherDashboardData(teacherProfileId, {
-                staffDocId: null,
-                email: null,
-            });
+            // One server call: the action identifies the signed-in teacher itself.
+            const data = await getTeacherDashboardData();
             setDashboardData(data);
         } catch (err: any) {
             console.error("Failed to load dashboard data:", err);

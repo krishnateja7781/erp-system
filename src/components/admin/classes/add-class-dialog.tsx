@@ -25,13 +25,13 @@ const semesters = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
 const branches: Record<string, string[]> = { ...BRANCHES };
 
 const formSchema = z.object({
-    program: z.string({ required_error: "Program is required." }),
-    branch: z.string({ required_error: "Branch is required." }),
-    year: z.coerce.number({ required_error: "Year is required." }),
-    semester: z.coerce.number({ required_error: "Semester is required." }),
-    courseId: z.string({ required_error: "Course is required." }),
-    section: z.string({ required_error: "Section is required." }),
-    teacherId: z.string({ required_error: "Teacher is required." }),
+    program: z.string({ error: "Program is required." }),
+    branch: z.string({ error: "Branch is required." }),
+    year: z.coerce.number({ error: "Year is required." }),
+    semester: z.coerce.number({ error: "Semester is required." }),
+    courseId: z.string({ error: "Course is required." }),
+    section: z.string({ error: "Section is required." }),
+    teacherId: z.string({ error: "Teacher is required." }),
 });
 
 type AddClassFormValues = z.infer<typeof formSchema>;
@@ -52,7 +52,7 @@ export function AddClassDialog({ isOpen, onOpenChange, onClassAdded }: AddClassD
     const [availableSections, setAvailableSections] = React.useState<string[]>([]);
     const [isSectionsLoading, setIsSectionsLoading] = React.useState(false);
 
-    const form = useForm<AddClassFormValues>({
+    const form = useForm<z.input<typeof formSchema>, unknown, AddClassFormValues>({
         resolver: zodResolver(formSchema),
     });
 
@@ -93,7 +93,7 @@ export function AddClassDialog({ isOpen, onOpenChange, onClassAdded }: AddClassD
         setAvailableSections([]);
         if (watchedProgram && watchedYear) {
             setIsSectionsLoading(true);
-            getAvailableSections(watchedProgram, watchedYear, "") // Pass empty courseId to get all sections for the year
+            getAvailableSections(watchedProgram, Number(watchedYear), "") // Pass empty courseId to get all sections for the year
                 .then(setAvailableSections)
                 .catch(() => toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch available sections.' }))
                 .finally(() => setIsSectionsLoading(false));
@@ -106,7 +106,7 @@ export function AddClassDialog({ isOpen, onOpenChange, onClassAdded }: AddClassD
         setCourses([]);
         if (watchedProgram && watchedBranch && watchedYear && watchedSemester && watchedSection) {
             setIsCoursesLoading(true);
-            getUnassignedCoursesForSection(watchedProgram, watchedBranch, watchedYear, watchedSemester, watchedSection)
+            getUnassignedCoursesForSection(watchedProgram, watchedBranch, Number(watchedYear), Number(watchedSemester), watchedSection)
                 .then(setCourses)
                 .catch((e: any) => toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch unassigned courses.' }))
                 .finally(() => setIsCoursesLoading(false));

@@ -1,10 +1,21 @@
+import 'server-only';
 import { headers } from 'next/headers';
 import { createServiceRoleClient } from '@/lib/supabase';
 
-/** Best-effort client IP from the proxy headers (Vercel / most hosts set x-forwarded-for). */
+/**
+ * Client IP for rate limiting.
+ *
+ * The LEFTMOST x-forwarded-for entry is whatever the client chose to send, so a
+ * bot can put a new fake IP there on every request and dodge per-IP limits. Use
+ * x-real-ip (set by Vercel / nginx from the TCP connection) and otherwise the
+ * RIGHTMOST x-forwarded-for entry, which the nearest proxy appended itself.
+ */
 export async function clientIp(): Promise<string> {
   const h = await headers();
-  return (h.get('x-forwarded-for') || h.get('x-real-ip') || 'unknown').split(',')[0].trim();
+  const realIp = h.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+  const hops = (h.get('x-forwarded-for') || '').split(',').map((s) => s.trim()).filter(Boolean);
+  return hops.at(-1) || 'unknown';
 }
 
 /**

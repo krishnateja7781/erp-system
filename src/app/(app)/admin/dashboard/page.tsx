@@ -4,7 +4,7 @@
 import * as React from 'react';
 import { getAdminDashboardStats, type AdminDashboardData } from '@/actions/dashboard-actions';
 import { AdminDashboardClient } from '@/components/admin/dashboard/admin-dashboard-client';
-import { Loader2, AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { Button } from '@/components/ui/button';
 
 export default function AdminDashboardPage() {

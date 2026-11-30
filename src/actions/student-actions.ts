@@ -1,38 +1,81 @@
 'use server';
 
 import { createServiceRoleClient } from '@/lib/supabase';
-import { authorize, requireRole, requireStudentAccess, STUDENT_READERS } from '@/lib/auth-guard';
+import { authorize, requireRole, requireStudentAccess, STUDENT_READERS, isUuid } from '@/lib/auth-guard';
 import { createStudentRecord, type StudentRecordInput } from '@/lib/accounts';
 import { fetchAllRows, resolveCourseId } from '@/lib/db';
-import { periodFromStartTime } from '@/lib/utils';
 import { getStudentProfileDetails } from './dashboard-actions';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
+import { setLoginBlocked, isBlockedStatus } from '@/lib/account-status';
+import { PROGRAMS, BRANCHES } from '@/lib/academic-codes';
+import { isMinor } from '@/lib/privacy/policy';
+import { recordConsent, validateGuardian, type GuardianConsent } from '@/lib/privacy/consent';
+import { logAccess } from '@/lib/access-log';
 
 const STUDENT_ADMINS = ['emp:student_staff_management'] as const;
 const DEFAULT_SECTIONS = ['A', 'B', 'C'];
 
 // ── Account lifecycle (admin / student-staff employees) ──────────────────────
 
-export async function createStudentAccount(data: StudentRecordInput): Promise<ActionResult> {
+/**
+ * Admin-created student. A student under 18 needs their parent / guardian's
+ * verifiable consent (DPDP Act s.9), recorded here by the staff member; adults
+ * accept the privacy notice themselves at first sign-in.
+ */
+export async function createStudentAccount(data: StudentRecordInput & { guardian?: GuardianConsent }): Promise<ActionResult> {
   const auth = await authorize(...STUDENT_ADMINS);
   if (!auth.ok) return { success: false, error: auth.error };
-  return createStudentRecord(data);
+  const minor = isMinor(data?.dob);
+  if (minor) {
+    const invalid = validateGuardian(data.guardian);
+    if (invalid) return { success: false, error: invalid };
+  }
+  const result: any = await createStudentRecord(data);
+  if (!result.success) return result;
+  if (minor && data.guardian) {
+    const err = await recordConsent(result.userId, 'guardian', { guardian: data.guardian, recordedBy: auth.caller.userId });
+    if (err) result.message = `${result.message} Guardian consent could not be saved; record it again from the Privacy desk.`;
+  }
+  await logAccess(auth.caller, 'student.created', { type: 'profile', id: result.userId }, { college_id: result.studentId, guardian_consent: minor });
+  const { userId: _omit, ...forClient } = result;
+  return forClient;
 }
 
 export async function updateStudent(id: string, data: any) {
   const auth = await authorize(...STUDENT_ADMINS);
   if (!auth.ok) return { success: false, error: auth.error };
+  if (!isUuid(id) || !data || typeof data !== 'object') return { success: false, error: 'Invalid student.' };
   const admin = await createServiceRoleClient();
 
-  const { data: student } = await admin.from('students').select('id, profile_id').eq('id', id).maybeSingle();
+  const { data: student } = await admin.from('students').select('id, profile_id, program, status').eq('id', id).maybeSingle();
   if (!student) return { success: false, error: 'Student not found.' };
 
   const studentPatch: Record<string, unknown> = {};
-  if (data.program) studentPatch.program = data.program;
-  if (data.branch) studentPatch.branch = data.branch;
-  if (data.section) studentPatch.section = String(data.section).toUpperCase();
-  if (data.year) studentPatch.current_year = parseInt(data.year, 10);
-  if (data.semester) studentPatch.current_semester = parseInt(data.semester, 10);
+  if (data.program) {
+    if (!PROGRAMS.includes(data.program)) return { success: false, error: 'Invalid program.' };
+    studentPatch.program = data.program;
+  }
+  if (data.branch) {
+    const program = data.program || student.program;
+    if (!(BRANCHES[program] || []).includes(data.branch)) return { success: false, error: 'Invalid branch for this program.' };
+    studentPatch.branch = data.branch;
+  }
+  if (data.section) {
+    const section = String(data.section).trim().toUpperCase();
+    if (!/^[A-Z]{1,2}$/.test(section)) return { success: false, error: 'Section must be a letter (A, B, …).' };
+    studentPatch.section = section;
+  }
+  if (data.year) {
+    const year = parseInt(data.year, 10);
+    if (!Number.isInteger(year) || year < 1 || year > 6) return { success: false, error: 'Year must be between 1 and 6.' };
+    studentPatch.current_year = year;
+  }
+  if (data.semester) {
+    const semester = parseInt(data.semester, 10);
+    if (!Number.isInteger(semester) || semester < 1 || semester > 12) return { success: false, error: 'Semester must be between 1 and 12.' };
+    studentPatch.current_semester = semester;
+  }
   // College IDs are permanent once issued (they appear on hall tickets, receipts and records).
   if (data.type) studentPatch.is_hosteler = data.type === 'Hosteler';
   if (data.status) {
@@ -49,7 +92,12 @@ export async function updateStudent(id: string, data: any) {
 
   if (Object.keys(studentPatch).length > 0) {
     const { error } = await admin.from('students').update(studentPatch).eq('id', id);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
+  }
+  // Status controls sign-in: Inactive / Suspended / Dropped Out cannot log in; Active restores access.
+  if (studentPatch.status && isBlockedStatus(studentPatch.status) !== isBlockedStatus(student.status)) {
+    const accessErr = await setLoginBlocked(student.profile_id, isBlockedStatus(studentPatch.status));
+    if (accessErr) return { success: false, error: accessErr };
   }
 
   const fullName = data.firstName ? `${data.firstName} ${data.lastName || ''}`.trim() : data.name || data.fullName;
@@ -61,33 +109,32 @@ export async function updateStudent(id: string, data: any) {
   if (data.dob !== undefined) profilePatch.dob = data.dob || null;
   if (Object.keys(profilePatch).length > 0) {
     const { error } = await admin.from('profiles').update(profilePatch).eq('id', student.profile_id);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
   }
 
+  await logAccess(auth.caller, 'student.updated', { type: 'profile', id: student.profile_id }, { fields: [...Object.keys(studentPatch), ...Object.keys(profilePatch)] });
   return { success: true, message: 'Student updated successfully.' };
 }
 
+/**
+ * Soft delete: deactivates the student (status Inactive, sign-in blocked) and keeps
+ * every mark, fee, receipt and attendance record. Reactivate by setting status Active.
+ */
 export async function deleteStudent(id: string) {
   const auth = await authorize(...STUDENT_ADMINS);
   if (!auth.ok) return { success: false, error: auth.error };
+  if (!isUuid(id)) return { success: false, error: 'Invalid student.' };
   const admin = await createServiceRoleClient();
 
   const { data: student } = await admin.from('students').select('profile_id').eq('id', id).maybeSingle();
   if (!student) return { success: false, error: 'Student not found.' };
 
-  // Deleting the auth user cascades: auth.users → profiles → students → all dependent rows.
-  const { error } = await admin.auth.admin.deleteUser(student.profile_id);
-  if (error) return { success: false, error: error.message };
-  return { success: true, message: 'Student and related access revoked successfully.' };
-}
-
-/** Allocates the next college ID for a program/branch/admission year (consumes the number). */
-export async function generateCollegeId(program: string, year: number, branch?: string) {
-  await requireRole(...STUDENT_ADMINS);
-  const admin = await createServiceRoleClient();
-  const { data, error } = await admin.rpc('generate_college_id', { p_program: program, p_branch: branch || null, p_admitted_year: year });
-  if (error) return { data: null, error: error.message };
-  return { data: data as string, error: null };
+  const accessErr = await setLoginBlocked(student.profile_id, true);
+  if (accessErr) return { success: false, error: accessErr };
+  const { error } = await admin.from('students').update({ status: 'Inactive' }).eq('id', id);
+  if (error) return { success: false, error: publicError(error) };
+  await logAccess(auth.caller, 'student.deactivated', { type: 'profile', id: student.profile_id });
+  return { success: true, message: 'Student deactivated. Sign-in is blocked and all records are kept.' };
 }
 
 // ── Directory reads (staff) ──────────────────────────────────────────────────
@@ -121,22 +168,6 @@ export async function getStudents() {
       .order('college_id', { ascending: true }),
   );
   return rows.map(mapStudentRow);
-}
-
-export async function getAllStudents() {
-  return getStudents();
-}
-
-export async function getStudent(id: string) {
-  try {
-    const { studentId } = await requireStudentAccess(id);
-    const admin = await createServiceRoleClient();
-    const { data, error } = await admin.from('students').select('*, profiles(*)').eq('id', studentId).single();
-    if (error) return { data: null, error: error.message };
-    return { data, error: null };
-  } catch (e: any) {
-    return { data: null, error: e.message };
-  }
 }
 
 export async function getStudentsForSection(program: string, branch: string, section: string) {
@@ -287,43 +318,7 @@ export async function getStudentPerformanceData(studentId: string): Promise<Stud
   }));
 
   const attendanceData = ((monthly as any[]) || []).map((r) => ({ month: r.month_label, percentage: Number(r.percentage) }));
-  return { marksData, attendanceData: attendanceData.length > 0 ? attendanceData : [{ month: 'Current', percentage: 0 }] };
-}
-
-export async function getStudentSchedule(studentId: string): Promise<any[]> {
-  const { studentId: sid } = await requireStudentAccess(studentId);
-  const admin = await createServiceRoleClient();
-  const { data: student } = await admin
-    .from('students')
-    .select('program, branch, section, current_semester')
-    .eq('id', sid)
-    .maybeSingle();
-  if (!student) return [];
-
-  const { data: classList } = await admin
-    .from('classes')
-    .select('id, courses(name, code), teachers(profiles(full_name)), timetables(id, day_of_week, start_time, room)')
-    .eq('program', student.program)
-    .eq('branch', student.branch)
-    .eq('semester', student.current_semester)
-    .eq('section', student.section || 'A');
-
-  const out: any[] = [];
-  for (const cls of (classList || []) as any[]) {
-    for (const entry of cls.timetables || []) {
-      out.push({
-        id: entry.id,
-        period: periodFromStartTime(entry.start_time),
-        courseCode: cls.courses?.code,
-        courseName: cls.courses?.name,
-        className: `${student.program} ${student.branch} ${student.section || 'A'}`,
-        day: entry.day_of_week,
-        room: entry.room || null,
-        teacherName: cls.teachers?.profiles?.full_name || 'Unassigned',
-      });
-    }
-  }
-  return out;
+  return { marksData, attendanceData };
 }
 
 // ── Section helpers ──────────────────────────────────────────────────────────

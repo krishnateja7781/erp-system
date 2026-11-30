@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter, usePathname } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { useToast } from '@/hooks/use-toast';
 import { getSession, signOutAction } from '@/actions/auth-actions';
 
@@ -40,6 +40,7 @@ export function useAuthProtection(expectedRoles?: string | string[]) {
 
   const handleLogout = React.useCallback(async () => {
     try {
+      cachedSessionPromise = null;
       await signOutAction();
     } catch (error) {
       console.error('Error signing out: ', error);
@@ -55,8 +56,8 @@ export function useAuthProtection(expectedRoles?: string | string[]) {
     async function checkAuth() {
       try {
         const now = Date.now();
-        // Deduplicate the requests - only fetch if there isn't a fresh fetch within the last 5 seconds
-        if (!cachedSessionPromise || now - lastSessionFetchTime > 5000) {
+        // One session fetch per minute is shared by every component (layout, pages, settings).
+        if (!cachedSessionPromise || now - lastSessionFetchTime > 60000) {
            cachedSessionPromise = getSession();
            lastSessionFetchTime = now;
         }

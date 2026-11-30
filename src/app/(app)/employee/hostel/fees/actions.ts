@@ -4,6 +4,10 @@ import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
 import { fetchAllRows } from '@/lib/db';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
+import { logAccess } from '@/lib/access-log';
+
+const PAYMENT_METHODS = ['Cash', 'Bank Transfer', 'UPI', 'Cheque', 'Debit Card', 'Credit Card'];
 
 const HOSTEL_FEE_STAFF = ['emp:hostel_management', 'emp:fee_management'] as const;
 
@@ -52,7 +56,6 @@ export async function getHostelFees(): Promise<any[]> {
       balance: total - paid,
       status: fee?.status || 'Pending',
       studyYear: s.current_year,
-      academicTermId: null,
       feeId: fee?.id || null,
     };
   });
@@ -62,14 +65,16 @@ export async function processHostelPayment(payload: {
   studentId: string;
   amount: number;
   method: string;
-  academicTermId: string | null;
-  feeId: string | null;
+  /** Random key from the payment dialog; the same key on a retry is rejected as a duplicate. */
+  idempotencyKey: string;
 }): Promise<ActionResult> {
   const auth = await authorize(...HOSTEL_FEE_STAFF);
   if (!auth.ok) return { success: false, error: auth.error };
   const amount = Number(payload.amount);
   if (!isUuid(payload.studentId)) return { success: false, error: 'Invalid student.' };
   if (!Number.isFinite(amount) || amount <= 0) return { success: false, error: 'Amount must be greater than zero.' };
+  if (!/^[0-9a-f]{32}$/.test(String(payload.idempotencyKey || ''))) return { success: false, error: 'Please reopen the payment dialog and try again.' };
+  const method = PAYMENT_METHODS.includes(payload.method) ? payload.method : 'Cash';
 
   const admin = await createServiceRoleClient();
   const { error } = await admin.rpc('record_fee_payment', {
@@ -77,11 +82,15 @@ export async function processHostelPayment(payload: {
     p_fee_type: 'hostel',
     p_study_year: null, // the student's current year of study
     p_amount: amount,
-    p_method: payload.method || 'Cash',
-    p_transaction_id: null,
+    p_method: method,
+    p_transaction_id: `HOS-${payload.idempotencyKey.slice(0, 18).toUpperCase()}`,
     p_payment_date: null,
     p_recorded_by: auth.caller.userId,
   });
-  if (error) return { success: false, error: error.message };
+  if (error) {
+    if (error.code === '23505') return { success: false, error: 'This payment was already recorded.' };
+    return { success: false, error: publicError(error) };
+  }
+  await logAccess(auth.caller, 'fee_payment.recorded', { type: 'student', id: payload.studentId }, { amount, fee_type: 'hostel' });
   return { success: true, message: 'Hostel payment recorded successfully.' };
 }

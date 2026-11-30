@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import Link from '@/components/app-link';
 
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Loader2, UserPlus, GraduationCap } from "lucide-react";
 import { studentSelfRegister } from '@/actions/auth-actions';
 import { PROGRAMS, BRANCHES, previewStudentId } from '@/lib/academic-codes';
+import { ageOn, isMinor, AGE_OF_MAJORITY } from '@/lib/privacy/policy';
 
 const JOINING_YEARS = Array.from({ length: 8 }, (_, i) => String(new Date().getFullYear() - i));
 
@@ -32,12 +33,17 @@ const studentGenders = ["Male", "Female", "Other"];
 const formSchema = z.object({
   firstName: z.string().min(2, { message: "First name must be at least 2 characters." }).trim(),
   lastName: z.string().min(1, { message: "Last name is required." }).trim(),
-  program: z.string({ required_error: "Please select your program." }).min(1, "Please select your program."),
-  branch: z.string({ required_error: "Please select your branch." }).min(1, "Please select your branch."),
+  program: z.string({ error: "Please select your program." }).min(1, "Please select your program."),
+  branch: z.string({ error: "Please select your branch." }).min(1, "Please select your branch."),
   joiningYear: z.string().regex(/^\d{4}$/, "Select the year you joined."),
-  gender: z.enum(["Male", "Female", "Other"], { required_error: "Please select your gender." }),
+  gender: z.enum(["Male", "Female", "Other"], { error: "Please select your gender." }),
+  dob: z.string()
+    .refine((d) => { const a = ageOn(d); return a !== null && a <= 100; }, "Enter a valid date of birth.")
+    .refine((d) => !isMinor(d), `Students under ${AGE_OF_MAJORITY} are registered by the institution office with a parent or guardian's consent.`),
+  // Consent must be a clear, affirmative act: an unticked box the user ticks (DPDP Act s.6).
+  privacyAccepted: z.boolean().refine((v) => v === true, "Please read and accept the privacy notice."),
   email: z.string().email({ message: "Please enter a valid email address." }),
-  password: z.string().min(6, { message: "Password must be at least 6 characters" }),
+  password: z.string().min(8, { message: "Password must be at least 8 characters" }),
   confirmPassword: z.string(),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Passwords do not match",
@@ -61,6 +67,8 @@ export function SignupForm() {
       branch: "",
       joiningYear: String(new Date().getFullYear()),
       gender: undefined,
+      dob: "",
+      privacyAccepted: false,
       email: "",
       password: "",
       confirmPassword: "",
@@ -214,6 +222,20 @@ export function SignupForm() {
             
             <FormField
               control={form.control}
+              name="dob"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Date of Birth</FormLabel>
+                  <FormControl>
+                    <Input type="date" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
               name="email"
               render={({ field }) => (
                 <FormItem>
@@ -233,7 +255,7 @@ export function SignupForm() {
                 <FormItem>
                   <FormLabel>Password</FormLabel>
                   <FormControl>
-                    <Input type="password" placeholder="Create a password (min. 6 characters)" {...field} />
+                    <Input type="password" placeholder="Create a password (min. 8 characters)" {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
@@ -248,6 +270,33 @@ export function SignupForm() {
                   <FormControl>
                     <Input type="password" placeholder="Confirm your password" {...field} />
                   </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="privacyAccepted"
+              render={({ field }) => (
+                <FormItem>
+                  <label className="flex items-start gap-3 text-sm cursor-pointer">
+                    <FormControl>
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 accent-primary"
+                        checked={field.value}
+                        onChange={(e) => field.onChange(e.target.checked)}
+                        onBlur={field.onBlur}
+                        name={field.name}
+                        ref={field.ref}
+                      />
+                    </FormControl>
+                    <span>
+                      I have read the <Link href="/privacy" target="_blank" className="text-primary underline">privacy notice</Link> and
+                      agree to my personal data being used as it describes.
+                    </span>
+                  </label>
                   <FormMessage />
                 </FormItem>
               )}
@@ -272,7 +321,7 @@ export function SignupForm() {
       <CardFooter className="flex justify-center text-sm">
         <p className="text-muted-foreground">
           Already have an account?&nbsp;
-          <Link href="/login" className="text-primary hover:underline font-medium">
+          <Link href="/login" className="inline-block py-2 text-primary hover:underline font-medium">
             Log In
           </Link>
         </p>

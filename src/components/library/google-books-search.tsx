@@ -4,7 +4,7 @@ import * as React from 'react';
 import { searchGoogleBooks, importGoogleBook, type GoogleBookVolume } from '@/actions/library-actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardFooter } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { Search, Download, Loader2 } from 'lucide-react';
 import Image from 'next/image';

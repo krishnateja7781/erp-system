@@ -1,4 +1,5 @@
 'use client';
+import { todayInInstitution } from '@/lib/utils';
 
 import * as React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -173,7 +174,7 @@ function ReExamDialog({ row, onClose, onSaved }: { row: StaffBacklogRow | null; 
   const { toast } = useToast();
   const [see, setSee] = React.useState('');
   const [label, setLabel] = React.useState('Supplementary');
-  const [date, setDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = React.useState(() => todayInInstitution());
   const [isSaving, setIsSaving] = React.useState(false);
 
   React.useEffect(() => { if (row) { setSee(''); setLabel('Supplementary'); } }, [row]);

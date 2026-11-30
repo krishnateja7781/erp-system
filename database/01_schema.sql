@@ -3,7 +3,7 @@
 -- Tables, constraints and indexes.
 --
 -- Target: Supabase (PostgreSQL 15+). Run the files in order:
---   01_schema.sql → 02_functions.sql → 03_triggers.sql → 04_security.sql → 05_seed.sql
+--   01_schema.sql → 02_functions.sql → 03_triggers.sql → 04_security.sql → 05_seed.sql → 06_privacy.sql
 -- Every file is idempotent: re-running it on an existing database is safe.
 --
 -- Design notes
@@ -11,7 +11,7 @@
 --    so deleting a login removes the person cleanly; academic records that must
 --    outlive a class (attendance, marks) use RESTRICT on the class side.
 --  * Uniqueness that the app relies on for idempotent upserts is declared here
---    (attendance, marks, submissions, applications, memberships…), so retries and
+--    (attendance, marks, submissions, memberships…), so retries and
 --    thousands of simultaneous requests can never create duplicates.
 --  * Indexes match the exact filter/sort patterns used by the server actions.
 -- =============================================================================
@@ -280,17 +280,6 @@ create table if not exists public.exams (
 create index if not exists exams_section_idx on public.exams (program, branch, semester, exam_date);
 create index if not exists exams_course_idx  on public.exams (course_id, status);
 
-create table if not exists public.exam_marks (
-  id              uuid primary key default gen_random_uuid(),
-  exam_id         uuid not null references public.exams(id) on delete cascade,
-  student_id      uuid not null references public.students(id) on delete cascade,
-  marks_obtained  numeric(6,2) check (marks_obtained >= 0),
-  status          text not null default 'Present' check (status in ('Present', 'Absent', 'Malpractice', 'Withheld')),
-  created_at      timestamptz not null default now(),
-  updated_at      timestamptz not null default now(),
-  unique (exam_id, student_id)
-);
-create index if not exists exam_marks_student_idx on public.exam_marks (student_id);
 
 -- One row per published exam session (e.g. "SEE" for B.Tech CSE sem 3 in 2026):
 -- the hall-ticket rules configured in the scheduling dialog.
@@ -510,45 +499,6 @@ create unique index if not exists book_issues_one_open on public.book_issues (bo
 create index if not exists book_issues_open_due_idx on public.book_issues (due_date) where status = 'Issued';
 create index if not exists book_issues_borrower_idx on public.book_issues (borrower_id, issued_at desc);
 
--- ---------------------------------------------------------------------------
--- Placements
--- ---------------------------------------------------------------------------
-
-create table if not exists public.placement_opportunities (
-  id                uuid primary key default gen_random_uuid(),
-  type              text not null default 'placement' check (type in ('placement', 'internship')),
-  company_name      text not null,
-  role_title        text not null,
-  description       text,
-  salary_package    text,
-  package_lpa       numeric(8,2),
-  eligibility       text,
-  eligibility_cgpa  numeric(4,2) check (eligibility_cgpa between 0 and 10),
-  location          text,
-  duration          text,
-  skills            text[] not null default '{}',
-  deadline          date,
-  status            text not null default 'Open' check (status in ('Open', 'Closed')),
-  created_by        uuid references public.profiles(id) on delete set null,
-  created_at        timestamptz not null default now(),
-  updated_at        timestamptz not null default now()
-);
-create index if not exists placement_opportunities_type_idx on public.placement_opportunities (type, created_at desc);
-
-create table if not exists public.placement_applications (
-  id              uuid primary key default gen_random_uuid(),
-  student_id      uuid not null references public.students(id) on delete cascade,
-  opportunity_id  uuid not null references public.placement_opportunities(id) on delete cascade,
-  status          text not null default 'Applied' check (status in
-                    ('Applied', 'Under Review', 'Shortlisted', 'Offer Extended', 'Offer Accepted', 'Rejected')),
-  applied_at      timestamptz not null default now(),
-  updated_at      timestamptz not null default now(),
-  unique (student_id, opportunity_id)
-);
-create index if not exists placement_applications_opp_idx     on public.placement_applications (opportunity_id, status);
-create index if not exists placement_applications_student_idx on public.placement_applications (student_id, applied_at desc);
-create index if not exists placement_applications_recent_idx  on public.placement_applications (applied_at desc);
-
 -- Resume builder: one saved resume per student (form values as JSON).
 create table if not exists public.resumes (
   student_id   uuid primary key references public.students(id) on delete cascade,
@@ -721,7 +671,6 @@ create index if not exists hostel_complaints_room_idx       on public.hostel_com
 create index if not exists books_added_by_idx               on public.books (added_by);
 create index if not exists book_issues_book_idx             on public.book_issues (book_id);
 create index if not exists book_issues_issued_by_idx        on public.book_issues (issued_by);
-create index if not exists placement_opportunities_by_idx   on public.placement_opportunities (created_by);
 create index if not exists classroom_posts_author_idx       on public.classroom_posts (author_id);
 create index if not exists classroom_assignments_author_idx on public.classroom_assignments (author_id);
 create index if not exists classroom_submissions_user_idx   on public.classroom_submissions (student_id);
@@ -776,13 +725,12 @@ create index if not exists backlog_attempts_by_idx      on public.backlog_attemp
 -- ---------------------------------------------------------------------------
 -- Human-readable reference numbers (filled by BEFORE INSERT triggers).
 -- Native sequences: lock-free, so thousands of concurrent payments or
--- applications never queue on a counter row.
+-- complaints never queue on a counter row.
 -- ---------------------------------------------------------------------------
 create sequence if not exists public.receipt_no_seq;
 create sequence if not exists public.allotment_no_seq;
 create sequence if not exists public.complaint_no_seq;
 create sequence if not exists public.issue_no_seq;
-create sequence if not exists public.application_no_seq;
 create sequence if not exists public.backlog_attempt_no_seq;
 
 alter table public.fee_payments           add column if not exists receipt_no     text;
@@ -790,11 +738,9 @@ alter table public.exams                  add column if not exists exam_code    
 alter table public.hostel_allocations     add column if not exists allotment_no   text;
 alter table public.hostel_complaints      add column if not exists ticket_no      text;
 alter table public.book_issues            add column if not exists issue_no       text;
-alter table public.placement_applications add column if not exists application_no text;
 
 create unique index if not exists fee_payments_receipt_no_key          on public.fee_payments (receipt_no);
 create unique index if not exists exams_exam_code_key                  on public.exams (exam_code);
 create unique index if not exists hostel_allocations_allotment_no_key  on public.hostel_allocations (allotment_no);
 create unique index if not exists hostel_complaints_ticket_no_key      on public.hostel_complaints (ticket_no);
 create unique index if not exists book_issues_issue_no_key             on public.book_issues (issue_no);
-create unique index if not exists placement_applications_app_no_key    on public.placement_applications (application_no);

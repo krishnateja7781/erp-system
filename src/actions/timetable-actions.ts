@@ -3,8 +3,9 @@
 import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole } from '@/lib/auth-guard';
 import type { ActionResult, ScheduleEntry } from '@/lib/types';
-import { periodFromStartTime, periodToTimes } from '@/lib/utils';
+import { periodFromStartTime, periodToTimes, PERIOD_SLOTS } from '@/lib/utils';
 import { PROGRAMS, BRANCHES } from '@/lib/academic-codes';
+import { publicError } from '@/lib/errors';
 
 const TIMETABLE_ADMINS = ['emp:exam_marks_management'] as const;
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -134,6 +135,7 @@ export async function saveTimetableBulk(payload: {
     const classId = slot.courseId ? classByCode.get(slot.courseId) : undefined;
     if (!classId) continue;
     if (!DAYS.includes(slot.day)) return { success: false, error: `Invalid day "${slot.day}".` };
+    if (!PERIOD_SLOTS[Number(slot.period)]) return { success: false, error: `Invalid period "${slot.period}".` };
     const key = `${slot.day}|${slot.period}`;
     if (seen.has(key)) return { success: false, error: `Two courses are placed in ${slot.day} period ${slot.period}.` };
     seen.add(key);
@@ -145,7 +147,7 @@ export async function saveTimetableBulk(payload: {
     p_class_ids: Array.from(classByCode.values()),
     p_rows: rows,
   });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   if (data && data.success === false) return { success: false, error: data.error };
   return { success: true, message: 'Timetable saved.' };
 }

@@ -59,7 +59,6 @@ exception when raise_exception then
   if sqlerrm like 'future attendance accepted' then raise; end if;
   raise notice 'ok  future-dated attendance rejected';
 end $$;
-select pg_temp.check((select count(*) = 2 from get_section_attendance_summary('B.Tech', 'CSE', 1, 'A', null, null, null)), 'section attendance summary');
 select pg_temp.check((select total_records = 2 from get_attendance_rollup()), 'attendance rollup');
 select pg_temp.check((select count(*) = 1 from get_teacher_attendance_sessions('00000000-0000-0000-0000-000000000002', 10)), 'teacher session log');
 
@@ -130,16 +129,8 @@ update book_issues set due_date = current_date - 3;
 select pg_temp.check((return_book((select id from book_issues limit 1))->>'fine')::numeric = 15, 'late fine computed');
 select pg_temp.check((select available_copies = 1 from books), 'copy returned to shelf');
 
--- placements
-insert into placement_opportunities (id, company_name, role_title, deadline, eligibility_cgpa) values ('70000000-0000-0000-0000-000000000001', 'Acme', 'SDE', current_date + 10, 5);
-select pg_temp.check((select count(*) = 2 from notifications where title = 'New placement: Acme'), 'new drive notifies active students');
-select pg_temp.check((apply_to_opportunity('20000000-0000-0000-0000-000000000001', '70000000-0000-0000-0000-000000000001')->>'success')::boolean = false, 'CGPA gate (student1 has F now) blocks');
-select pg_temp.check((apply_to_opportunity('20000000-0000-0000-0000-000000000002', '70000000-0000-0000-0000-000000000001')->>'success')::boolean is not null, 'apply returns a result');
+-- student1 passes everything (later checks rely on this)
 update marks set ia1 = 40, ia2 = 40, other = 20, see = 100 where student_id = '20000000-0000-0000-0000-000000000001';
-select pg_temp.check((apply_to_opportunity('20000000-0000-0000-0000-000000000001', '70000000-0000-0000-0000-000000000001')->>'success')::boolean, 'apply after passing');
-select pg_temp.check(not (apply_to_opportunity('20000000-0000-0000-0000-000000000001', '70000000-0000-0000-0000-000000000001')->>'success')::boolean, 'duplicate application refused');
-update placement_applications set status = 'Shortlisted' where student_id = '20000000-0000-0000-0000-000000000001';
-select pg_temp.check((select count(*) = 1 from notifications where title = 'Application update: Acme'), 'application status notification');
 
 -- classroom
 insert into classrooms (id, name, owner_id, owner_name, invite_code) values ('80000000-0000-0000-0000-000000000001', 'DSA', '00000000-0000-0000-0000-000000000002', 'Tara', 'ABC1234');
@@ -208,5 +199,4 @@ select pg_temp.check(get_admin_dashboard_stats() = get_admin_dashboard_stats(), 
 select pg_temp.check((get_employee_dashboard_stats('fee_management')->>'collection_rate') is not null, 'fee dashboard');
 select pg_temp.check((get_employee_dashboard_stats('library_management')->>'total_books')::int = 1, 'library dashboard');
 select pg_temp.check((broadcast_notification(array['student'], 'Holiday', 'Closed Friday', 'event', null, '00000000-0000-0000-0000-000000000001')) = 2, 'broadcast to role');
-update placement_opportunities set deadline = current_date - 1;
-select pg_temp.check((run_daily_maintenance()->>'closed_opportunities')::int = 1, 'maintenance closes expired drives');
+select pg_temp.check((run_daily_maintenance() ? 'completed_exams'), 'maintenance runs');

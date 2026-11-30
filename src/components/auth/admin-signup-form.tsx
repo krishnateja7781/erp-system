@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import Link from '@/components/app-link';
 
 import { Button } from "@/components/ui/button";
 import {
@@ -28,8 +28,9 @@ const formSchema = z.object({
   firstName: z.string().min(2, { message: "First name must be at least 2 characters." }).trim(),
   lastName: z.string().min(1, { message: "Last name is required." }).trim(),
   email: z.string().email({ message: "Please enter a valid email address." }).trim().toLowerCase(),
-  password: z.string().min(6, { message: "Password must be at least 6 characters" }),
+  password: z.string().min(8, { message: "Password must be at least 8 characters" }),
   confirmPassword: z.string(),
+  privacyAccepted: z.boolean().refine((v) => v === true, "Please read and accept the privacy notice."),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Passwords do not match",
   path: ["confirmPassword"],
@@ -51,6 +52,7 @@ export function AdminSignupForm() {
       email: "",
       password: "",
       confirmPassword: "",
+      privacyAccepted: false,
     },
   });
 
@@ -167,6 +169,26 @@ export function AdminSignupForm() {
               )}
             />
 
+            <FormField
+              control={form.control}
+              name="privacyAccepted"
+              render={({ field }) => (
+                <FormItem>
+                  <label className="flex items-start gap-3 text-sm cursor-pointer">
+                    <FormControl>
+                      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={field.value}
+                        onChange={(e) => field.onChange(e.target.checked)} onBlur={field.onBlur} name={field.name} ref={field.ref} />
+                    </FormControl>
+                    <span>
+                      I have read the <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-primary underline">privacy notice</a> and
+                      agree to my personal data being used as it describes.
+                    </span>
+                  </label>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
             <Button type="submit" className="w-full" disabled={isLoading}>
               {isLoading ? (
                 <>
@@ -186,7 +208,7 @@ export function AdminSignupForm() {
       <CardFooter className="flex justify-center text-sm">
         <p className="text-muted-foreground">
           Already have an account?&nbsp;
-          <Link href="/login" className="text-primary hover:underline font-medium">
+          <Link href="/login" className="inline-block py-2 text-primary hover:underline font-medium">
             Log In
           </Link>
         </p>

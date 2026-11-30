@@ -11,11 +11,11 @@ import {
 } from '@/components/ui/popover';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import Link from 'next/link';
+import Link from '@/components/app-link';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { getMyNotifications, markNotificationRead, markAllNotificationsRead } from '@/actions/notification-actions';
-import { getMyProfile } from '@/actions/auth-actions';
+import { usePathname } from 'next/navigation';
 
 export interface NotificationMessage {
   id: string;
@@ -43,7 +43,10 @@ let lastNotificationsFetchTime = 0;
 export function NotificationBell() {
   const [notifications, setNotifications] = React.useState<NotificationMessage[]>([]);
   const [isOpen, setIsOpen] = React.useState(false);
-  const [notificationsHref, setNotificationsHref] = React.useState('/notifications');
+  // Each portal lives under its own prefix, so the "view all" link needs no server call.
+  const pathname = usePathname() || '';
+  const portal = ['admin', 'teacher', 'employee', 'student'].find((p) => pathname.startsWith(`/${p}`));
+  const notificationsHref = portal ? `/${portal}/notifications` : '/notifications';
   const { toast } = useToast();
 
   const fetchNotifications = React.useCallback(async () => {
@@ -63,23 +66,15 @@ export function NotificationBell() {
   }, []);
 
   React.useEffect(() => {
-    fetchNotifications();
-    getMyProfile()
-      .then((me) => {
-        const roleMap: Record<string, string> = {
-          super_admin: '/admin/notifications',
-          teacher: '/teacher/notifications',
-          employee: '/employee/notifications',
-          student: '/student/notifications',
-        };
-        if (me?.role) setNotificationsHref(roleMap[me.role] ?? '/notifications');
-      })
-      .catch(() => { /* ignore */ });
-    // Refresh every 2 minutes, and whenever the tab regains focus.
-    const interval = setInterval(fetchNotifications, 120000);
-    const onFocus = () => fetchNotifications();
+    // Next.js runs a tab's server actions one at a time, so the bell waits a moment:
+    // the page's own data loads first and the badge fills in right after.
+    const first = setTimeout(fetchNotifications, 1500);
+    // Refresh every 2 minutes while the tab is visible, and on focus at most once a minute
+    // (hidden or idle tabs must not keep calling the server).
+    const interval = setInterval(() => { if (document.visibilityState === 'visible') fetchNotifications(); }, 120000);
+    const onFocus = () => { if (Date.now() - lastNotificationsFetchTime > 60000) fetchNotifications(); };
     window.addEventListener('focus', onFocus);
-    return () => { clearInterval(interval); window.removeEventListener('focus', onFocus); };
+    return () => { clearTimeout(first); clearInterval(interval); window.removeEventListener('focus', onFocus); };
   }, [fetchNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;

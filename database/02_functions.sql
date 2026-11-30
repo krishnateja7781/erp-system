@@ -23,14 +23,6 @@ as $$
   returning value;
 $$;
 
--- Backwards-compatible alias.
-create or replace function public.increment_counter(counter_key text)
-returns bigint
-language sql
-security definer
-set search_path = public
-as $$ select public.next_sequence(counter_key); $$;
-
 -- Atomic fixed-window rate limit. Returns true while the caller is within the limit.
 create or replace function public.hit_rate_limit(p_key text, p_limit integer, p_window_seconds integer)
 returns boolean
@@ -89,23 +81,6 @@ as $$
     when p_program in ('B.Sc', 'B.Com', 'BBA', 'BCA', 'B.A')   then 6
     when p_program in ('Law', 'MBBS')                           then 10
     else 8 end)::smallint;
-$$;
-
--- Credit-weighted CGPA from graded marks.
-create or replace function public.student_cgpa(p_student_id uuid)
-returns numeric
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select round(sum(public.grade_point(m.grade) * c.credits) / nullif(sum(c.credits), 0), 2)
-  from public.marks m
-  join public.classes cl on cl.id = m.class_id
-  join public.courses c  on c.id = cl.course_id
-  where m.student_id = p_student_id
-    and m.grade is not null
-    and c.credits > 0;
 $$;
 
 -- Returns the current academic term, creating one for the running academic year if none exists.
@@ -510,42 +485,6 @@ as $$
   order by 1;
 $$;
 
--- Per-student totals for one section (optionally one course and date window).
-create or replace function public.get_section_attendance_summary(
-  p_program text, p_branch text, p_semester integer, p_section text,
-  p_course_id uuid default null, p_start date default null, p_end date default null
-) returns table (student_id uuid, college_id text, full_name text, total_classes bigint, present_classes bigint)
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  with cls as (
-    select c.id from public.classes c
-    where c.program = p_program and c.branch = p_branch and c.semester = p_semester
-      and (p_section is null or c.section = p_section)
-      and (p_course_id is null or c.course_id = p_course_id)
-  ),
-  agg as (
-    select a.student_id,
-           count(*) as total,
-           count(*) filter (where a.status = 'Present') as present
-    from public.attendance a
-    where a.class_id in (select id from cls)
-      and (p_start is null or a.date >= p_start)
-      and (p_end is null or a.date <= p_end)
-    group by a.student_id
-  )
-  select s.id, s.college_id, p.full_name, coalesce(agg.total, 0), coalesce(agg.present, 0)
-  from public.students s
-  join public.profiles p on p.id = s.profile_id
-  left join agg on agg.student_id = s.id
-  where s.program = p_program and s.branch = p_branch and s.current_semester = p_semester
-    and (p_section is null or s.section = p_section)
-    and s.status = 'Active'
-  order by s.college_id;
-$$;
-
 -- Institution roll-up Program → Branch → Year → Section, from the per-session summary table.
 create or replace function public.get_attendance_rollup()
 returns table (program text, branch text, year smallint, section text, total_records bigint, present_records bigint)
@@ -734,7 +673,7 @@ security definer
 set search_path = public
 as $$
   select coalesce(es.min_attendance, 75), coalesce(es.min_fee_paid_percent, 0), es.instructions, es.controller_signature
-  from (select 1) dummy
+  from (select 1) as one_row
   left join lateral (
     select * from public.exam_sessions s
     where s.program = p_program and s.branch = p_branch and s.semester = p_semester and s.exam_type = p_exam_type
@@ -1021,18 +960,6 @@ as $$
   order by s.college_id;
 $$;
 
-create or replace function public.get_unallocated_hosteler_count()
-returns integer
-language sql
-stable
-security definer
-set search_path = public
-as $$
-  select count(*)::int from public.students s
-  where s.is_hosteler and s.status = 'Active'
-    and not exists (select 1 from public.hostel_allocations a where a.student_id = s.id and a.status = 'Active');
-$$;
-
 -- ---------------------------------------------------------------------------
 -- Library
 -- ---------------------------------------------------------------------------
@@ -1123,51 +1050,6 @@ begin
   end if;
   update public.books set total_copies = p_total, available_copies = p_total - v_on_loan where id = p_book_id;
   return jsonb_build_object('success', true);
-end;
-$$;
-
--- ---------------------------------------------------------------------------
--- Placements
--- ---------------------------------------------------------------------------
-
-create or replace function public.apply_to_opportunity(p_student_id uuid, p_opportunity_id uuid)
-returns jsonb
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_opp  public.placement_opportunities%rowtype;
-  v_cgpa   numeric;
-  v_status text;
-begin
-  select * into v_opp from public.placement_opportunities where id = p_opportunity_id;
-  if not found then
-    return jsonb_build_object('success', false, 'error', 'Opportunity not found.');
-  end if;
-  if v_opp.status <> 'Open' then
-    return jsonb_build_object('success', false, 'error', 'Applications for this opportunity are closed.');
-  end if;
-  if v_opp.deadline is not null and v_opp.deadline < current_date then
-    return jsonb_build_object('success', false, 'error', 'The application deadline has passed.');
-  end if;
-  select status into v_status from public.students where id = p_student_id;
-  if v_status = 'Graduated' then
-    return jsonb_build_object('success', false, 'error', 'Graduated students cannot apply.');
-  elsif v_status is distinct from 'Active' then
-    return jsonb_build_object('success', false, 'error', format('Only active students can apply (your status: %s).', coalesce(v_status, 'unknown')));
-  end if;
-  if v_opp.eligibility_cgpa is not null and v_opp.eligibility_cgpa > 0 then
-    v_cgpa := public.student_cgpa(p_student_id);
-    if v_cgpa is not null and v_cgpa < v_opp.eligibility_cgpa then
-      return jsonb_build_object('success', false, 'error', format('Minimum CGPA %s required (yours: %s).', v_opp.eligibility_cgpa, v_cgpa));
-    end if;
-  end if;
-
-  insert into public.placement_applications (student_id, opportunity_id) values (p_student_id, p_opportunity_id);
-  return jsonb_build_object('success', true);
-exception when unique_violation then
-  return jsonb_build_object('success', false, 'error', 'You have already applied.');
 end;
 $$;
 
@@ -1365,14 +1247,6 @@ as $$
                  where m.classroom_id = p_classroom_id and m.user_id = auth.uid());
 $$;
 
-create or replace function public.current_app_role()
-returns text
-language sql
-stable
-security definer
-set search_path = public
-as $$ select role from public.profiles where id = auth.uid(); $$;
-
 -- ---------------------------------------------------------------------------
 -- Dashboards (cached for 60 s to absorb refresh storms)
 -- ---------------------------------------------------------------------------
@@ -1482,7 +1356,29 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- Scheduled maintenance (run daily — see 05_seed.sql for the pg_cron job)
+-- Account security: every account except p_except must choose a new password at its
+-- next sign-in (the app's proxy sends flagged users to /update-password). Used after a
+-- suspected leak, or to retire weak passwords issued by older versions. One statement,
+-- so it is instant even for thousands of accounts. Returns how many were flagged.
+create or replace function public.require_password_change(p_except uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
+declare
+  v_count integer;
+begin
+  update auth.users u
+     set raw_app_meta_data = coalesce(u.raw_app_meta_data, '{}'::jsonb) || '{"must_change_password": true}'::jsonb
+   where u.id is distinct from p_except
+     and exists (select 1 from public.profiles p where p.id = u.id and p.erased_at is null);
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+-- Scheduled maintenance (run daily — see 05_seed.sql for the pg_cron schedule)
 -- ---------------------------------------------------------------------------
 
 create or replace function public.run_daily_maintenance()
@@ -1492,31 +1388,24 @@ security definer
 set search_path = public
 as $$
 declare
-  v_closed     integer;
   v_completed  integer;
   v_demands    integer;
   v_overdue    integer;
   v_due_soon   integer;
   v_hw_due     integer;
-  v_drive_due  integer;
   v_feedue     integer := 0;
   v_lowatt     integer := 0;
   v_purged     integer;
 begin
-  -- 1. Close placement drives whose deadline has passed.
-  update public.placement_opportunities set status = 'Closed'
-  where status = 'Open' and deadline < current_date;
-  get diagnostics v_closed = row_count;
-
-  -- 2. Exams whose date has passed are Completed.
+  -- 1. Exams whose date has passed are Completed.
   update public.exams set status = 'Completed'
   where status = 'Scheduled' and exam_date < current_date;
   get diagnostics v_completed = row_count;
 
-  -- 3. Bill any missing fee demands for the current year of study (idempotent).
+  -- 2. Bill any missing fee demands for the current year of study (idempotent).
   v_demands := public.generate_fee_demands(null);
 
-  -- 4. Library: overdue since yesterday, and due tomorrow.
+  -- 3. Library: overdue since yesterday, and due tomorrow.
   insert into public.notifications (user_id, title, message, type)
   select i.borrower_id, 'Library book overdue',
          format('"%s" was due on %s. A fine of ₹5/day applies until it is returned.', b.title, i.due_date), 'alert'
@@ -1534,7 +1423,7 @@ begin
   where i.status = 'Issued' and i.due_date = current_date + 1;
   get diagnostics v_due_soon = row_count;
 
-  -- 5. Classroom assignments due within 24 h that the student has not submitted.
+  -- 4. Classroom assignments due within 24 h that the student has not submitted.
   insert into public.notifications (user_id, title, message, type, link)
   select m.user_id, 'Assignment due soon: ' || left(a.title, 150),
          format('Due %s in %s.', to_char(a.due_date, 'DD Mon HH24:MI'), c.name), 'task', '/classrooms/' || a.classroom_id
@@ -1546,18 +1435,7 @@ begin
     and not exists (select 1 from public.classroom_submissions sb where sb.assignment_id = a.id and sb.student_id = m.user_id);
   get diagnostics v_hw_due = row_count;
 
-  -- 6. Placement drives closing in 2 days: remind active students who have not applied.
-  insert into public.notifications (user_id, title, message, type, link)
-  select s.profile_id, format('Last 2 days to apply: %s', o.company_name),
-         format('%s — applications close on %s.', o.role_title, to_char(o.deadline, 'DD Mon YYYY')), 'event', '/student/opportunities'
-  from public.placement_opportunities o
-  join public.students s on s.status = 'Active'
-  join public.profiles p on p.id = s.profile_id and p.notification_enabled
-  where o.status = 'Open' and o.deadline = current_date + 2
-    and not exists (select 1 from public.placement_applications pa where pa.opportunity_id = o.id and pa.student_id = s.id);
-  get diagnostics v_drive_due = row_count;
-
-  -- 7. Weekly (Mondays): fee dues and low-attendance alerts.
+  -- 5. Weekly (Mondays): fee dues and low-attendance alerts.
   if extract(isodow from current_date) = 1 then
     insert into public.notifications (user_id, title, message, type, link)
     select s.profile_id, 'Fee payment pending',
@@ -1579,17 +1457,25 @@ begin
     get diagnostics v_lowatt = row_count;
   end if;
 
-  -- 8. Housekeeping.
+  -- 6. Housekeeping.
   delete from public.notifications where is_read and created_at < now() - interval '180 days';
   get diagnostics v_purged = row_count;
-  delete from public.login_events where created_at < now() - interval '180 days';
+  -- DPDP Rules: logs of access to personal data are kept for at least one year.
+  delete from public.login_events where created_at < now() - interval '400 days';
+  if to_regclass('public.access_log') is not null then
+    delete from public.access_log where created_at < now() - interval '730 days';
+  end if;
+  -- Erased accounts whose legal retention period has ended (06_privacy.sql).
+  if to_regprocedure('public.purge_expired_personal_data()') is not null then
+    perform public.purge_expired_personal_data();
+  end if;
   delete from public.rate_limits where window_start < now() - interval '1 day';
   delete from public.dashboard_cache where computed_at < now() - interval '1 day';
 
   return jsonb_build_object(
-    'closed_opportunities', v_closed, 'completed_exams', v_completed, 'fee_demands_created', v_demands,
+    'completed_exams', v_completed, 'fee_demands_created', v_demands,
     'overdue_reminders', v_overdue, 'due_tomorrow_reminders', v_due_soon, 'assignment_reminders', v_hw_due,
-    'drive_deadline_reminders', v_drive_due, 'fee_reminders', v_feedue, 'low_attendance_alerts', v_lowatt,
+    'fee_reminders', v_feedue, 'low_attendance_alerts', v_lowatt,
     'purged_notifications', v_purged);
 end;
 $$;

@@ -9,14 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Search, IndianRupee, CreditCard, Link as LinkIcon, User, UserCheck, Loader2, ArrowRight, Ticket } from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Search, IndianRupee, CreditCard, User, UserCheck, Loader2, Ticket } from "lucide-react";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { getStudentsForFeeFiltering, recordAdminPayment, getStudentFeeDetails, FeeRecord } from "@/actions/fee-actions";
-import { PageHeaderActions } from "@/components/layout/layout-context";
-import { cn } from "@/lib/utils";
+import { cn, todayInInstitution, randomId } from "@/lib/utils";
 
 const YEARS = ["1", "2", "3", "4"];
 const SECTIONS = ["A", "B", "C", "D"];
@@ -35,13 +34,18 @@ export default function AdminFeesPage() {
     const [feeDetails, setFeeDetails] = React.useState<FeeRecord | null>(null);
     const [isLoading, setIsLoading] = React.useState(false);
     const [isSubmitting, setIsSubmitting] = React.useState(false);
+    // Idempotency key for the payment being entered: a retry after a timeout reuses it,
+    // so the database rejects the duplicate instead of recording the money twice.
+    const paymentKeyRef = React.useRef<string>(randomId());
     const [activeMode, setActiveMode] = React.useState<'College' | 'Hostel'>('College');
+    // A different student or fee type is a different payment.
+    React.useEffect(() => { paymentKeyRef.current = randomId(); }, [selectedStudentId, activeMode]);
 
     // Payment Form State
     const [paymentForm, setPaymentForm] = React.useState({
         amount: "",
         transactionId: "",
-        transactionDate: new Date().toISOString().split('T')[0],
+        transactionDate: todayInInstitution(),
         year: "1"
     });
 
@@ -93,29 +97,37 @@ export default function AdminFeesPage() {
             return;
         }
 
+        if (isSubmitting) return;
         setIsSubmitting(true);
-        const res = await recordAdminPayment({
-            studentId: selectedStudentId,
-            amount: Number(paymentForm.amount),
-            year: Number(paymentForm.year),
-            transactionId: paymentForm.transactionId,
-            transactionDate: paymentForm.transactionDate,
-            category: activeMode
-        });
+        try {
+            const res = await recordAdminPayment({
+                studentId: selectedStudentId,
+                amount: Number(paymentForm.amount),
+                year: Number(paymentForm.year),
+                // Staff-entered reference, or a stable generated one for offline payments.
+                transactionId: paymentForm.transactionId.trim() || `${activeMode === 'Hostel' ? 'HOS' : 'COL'}-${paymentKeyRef.current.slice(0, 18).toUpperCase()}`,
+                transactionDate: paymentForm.transactionDate,
+                category: activeMode
+            });
 
-        if (res.success) {
-            toast({ title: "Success", description: res.message });
-            setPaymentForm(prev => ({
-                ...prev,
-                amount: "",
-                transactionId: "",
-                transactionDate: new Date().toISOString().split('T')[0]
-            }));
-            fetchFeeDetails(selectedStudentId);
-        } else {
-            toast({ variant: "destructive", title: "Error", description: res.error });
+            if (res.success) {
+                toast({ title: "Success", description: res.message });
+                paymentKeyRef.current = randomId(); // next payment gets a new key
+                setPaymentForm(prev => ({
+                    ...prev,
+                    amount: "",
+                    transactionId: "",
+                    transactionDate: todayInInstitution()
+                }));
+                fetchFeeDetails(selectedStudentId);
+            } else {
+                toast({ variant: "destructive", title: "Error", description: res.error });
+            }
+        } catch {
+            toast({ variant: "destructive", title: "Network error", description: "The payment may not have been saved. Check the transactions list before retrying; a retry will not record it twice." });
+        } finally {
+            setIsSubmitting(false);
         }
-        setIsSubmitting(false);
     };
 
     const selectedStudent = students.find(s => s.id === selectedStudentId);
@@ -211,7 +223,7 @@ export default function AdminFeesPage() {
                             ) : filteredStudents.length === 0 ? (
                                 <div className="flex flex-col items-center justify-center py-12 gap-3">
                                     <div className="rounded-2xl bg-muted p-3"><User className="h-6 w-6 text-muted-foreground" /></div>
-                                    <p className="text-sm text-muted-foreground">No students found</p>
+                                    <p className="text-sm text-muted-foreground text-center px-4">{filters.program && filters.branch && filters.year && filters.section ? "No students found" : "Select program, branch, year and section to list students"}</p>
                                 </div>
                             ) : filteredStudents.map(s => (
                                 <button

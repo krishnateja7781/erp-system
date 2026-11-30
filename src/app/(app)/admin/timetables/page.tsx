@@ -10,7 +10,7 @@ import { Loader2, User, Users, Search as SearchIcon, AlertTriangle } from "lucid
 import { useToast } from "@/hooks/use-toast";
 import { TimetableGrid } from '@/components/shared/TimetableGrid';
 import type { ScheduleEntry } from '@/lib/types';
-import { getTimetableFilters, getScheduleForClass, saveTimetableBulk, type FullSchedule, type TeacherSchedule, type TimetableFilters } from '@/actions/timetable-actions';
+import { getTimetableFilters, getScheduleForClass, saveTimetableBulk, type FullSchedule, type TimetableFilters } from '@/actions/timetable-actions';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Edit } from "lucide-react";
 
@@ -63,8 +63,10 @@ export default function AdminTimetablesPage() {
             setScheduleData(data);
             setDraftSchedule(data.studentSchedule);
             setHasUnsavedChanges(false);
-            if (data.studentSchedule.length === 0) {
+            if (data.availableCourses.length === 0) {
                 toast({ title: 'No Classes Found', description: 'No classes have been created for the selected criteria.' });
+            } else if (data.studentSchedule.length === 0) {
+                toast({ title: 'No Timetable Yet', description: `${data.availableCourses.length} classes found. Assign them to periods below and save.` });
             }
         } catch (error) {
             toast({ variant: 'destructive', title: 'Error', description: "Failed to generate timetable." });

@@ -11,16 +11,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Save, Calculator, Loader2, ArrowLeft, BookOpen, Users, CalendarDays, AlertTriangle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { getTeacherSectionsForCourse, getTeacherCoursesForMarks, getTeacherScheduledSessions, getMyTeacherId, type TeacherScheduledSession } from '@/actions/teacher-actions';
 import {
-    getTeacherSectionsForCourse,
-    getStudentsForClass,
-    getTeacherCoursesForMarks,
-    getTeacherScheduledSessions,
-    getMyTeacherId,
-    type TeacherScheduledSession,
-} from '@/actions/teacher-actions';
-import {
-    getMarksForClass,
+    getMarksSheet,
     calculateFinalMarks,
     saveMarksBatch,
     type MarksRecord,
@@ -110,10 +103,8 @@ export default function TeacherMarksPage() {
             setStudents([]); setMarks({}); return;
         }
         setIsLoadingRoster(true);
-        Promise.all([
-            getStudentsForClass(selectedClassId),
-            getMarksForClass(selectedClassId)
-        ]).then(([fetchedStudents, fetchedMarks]) => {
+        // One call loads the roster and existing marks together.
+        getMarksSheet({ classId: selectedClassId }).then(({ students: fetchedStudents, marks: fetchedMarks }) => {
             setStudents(fetchedStudents);
             const initialMarksState: Record<string, MarksEntry> = {};
             fetchedStudents.forEach(student => {
@@ -379,14 +370,6 @@ export default function TeacherMarksPage() {
                                         const isOtherDisabled = activeSession !== 'Others' || mark.ia1 === null || mark.ia2 === null;
                                         const isSeeDisabled = !isSeeMode || mark.ia1 === null || mark.ia2 === null || mark.other === null;
 
-                                        const getDisabledLabel = () => {
-                                            if (activeSession === 'IA-2' && mark.ia1 === null) return "Enter IA-1 first";
-                                            if (activeSession === 'Others' && (mark.ia1 === null || mark.ia2 === null)) return "Enter IA-1 & IA-2 first";
-                                            if (isSeeMode && (mark.ia1 === null || mark.ia2 === null || mark.other === null)) return "Enter IA-1, IA-2 & Others first";
-                                            return null;
-                                        };
-                                        const disabledLabel = getDisabledLabel();
-
                                         return (
                                             <TableRow key={student.id} className={mark.isModified ? "bg-yellow-50 dark:bg-yellow-900/10" : "hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 border-border/20"}>
                                                 <TableCell className="py-4">
@@ -448,7 +431,7 @@ export default function TeacherMarksPage() {
                                                     <span className="text-lg font-bold text-primary">{mark.total ?? '-'}</span>
                                                 </TableCell>
                                                 <TableCell className="text-center bg-primary/5">
-                                                    <Badge className="font-bold text-sm" variant={mark.grade === 'FAIL' ? 'destructive' : 'default'}>
+                                                    <Badge className="font-bold text-sm" variant={mark.grade === 'F' || mark.grade === 'FAIL' ? 'destructive' : 'default'}>
                                                         {mark.grade || '-'}
                                                     </Badge>
                                                 </TableCell>

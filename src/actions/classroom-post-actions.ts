@@ -4,6 +4,8 @@ import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
 import { canAccessClassroom, isClassroomOwner } from '@/lib/classroom-access';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
+import { storagePublicPrefix } from '@/lib/url-safety';
 
 // ─── Types ──────────────────────────────────────────────
 
@@ -120,7 +122,7 @@ export async function createPost(
     })
     .select()
     .single();
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Post created.', data: rowToPost(data) };
 }
 
@@ -147,7 +149,7 @@ export async function deletePost(postId: string, _userId?: string): Promise<Acti
     return { success: false, error: 'Not authorized to delete this post.' };
   }
   const { error } = await admin.from('classroom_posts').delete().eq('id', postId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Post deleted.' };
 }
 
@@ -162,6 +164,7 @@ export async function createAssignment(
     return { success: false, error: 'Only the classroom owner can create assignments.' };
   }
   if (!String(title || '').trim()) return { success: false, error: 'Assignment title is required.' };
+  if (dueDate && Number.isNaN(Date.parse(dueDate))) return { success: false, error: 'Invalid due date.' };
   const points = Number(maxPoints) || 100;
   if (points <= 0 || points > 1000) return { success: false, error: 'Max points must be between 1 and 1000.' };
 
@@ -175,7 +178,7 @@ export async function createAssignment(
     due_date: dueDate || null,
     max_marks: points,
   });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Assignment created. Students have been notified.' };
 }
 
@@ -201,7 +204,7 @@ export async function deleteAssignment(assignmentId: string, _teacherId?: string
   if (!a) return { success: false, error: 'Assignment not found.' };
   if (!(await isClassroomOwner(auth.caller, a.classroom_id))) return { success: false, error: 'Only the classroom owner can delete assignments.' };
   const { error } = await admin.from('classroom_assignments').delete().eq('id', assignmentId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Assignment deleted.' };
 }
 
@@ -216,12 +219,27 @@ export async function submitAssignment(
   if (auth.caller.role !== 'student') return { success: false, error: 'Only students can submit assignments.' };
   if (!isUuid(assignmentId)) return { success: false, error: 'Invalid assignment.' };
   const text = String(content || '').trim();
-  if (!fileUrl && !text) return { success: false, error: 'Please upload a file or enter an answer.' };
-  if (fileUrl && !/^https:\/\//.test(fileUrl)) return { success: false, error: 'Invalid file URL.' };
+  // The file must be the caller's own upload for this assignment, never an outside link.
+  if (fileUrl && (typeof fileUrl !== 'string' || !fileUrl.startsWith(storagePublicPrefix('submissions', classroomId, assignmentId, auth.caller.userId)))) {
+    return { success: false, error: 'Invalid file. Please upload it again.' };
+  }
 
   const admin = await createServiceRoleClient();
   const { data: a } = await admin.from('classroom_assignments').select('classroom_id').eq('id', assignmentId).maybeSingle();
   if (!a || a.classroom_id !== classroomId) return { success: false, error: 'Assignment not found in this classroom.' };
+
+  // Re-submitting without a new file keeps the file already on record.
+  if (!fileUrl) {
+    const { data: prev } = await admin
+      .from('classroom_submissions')
+      .select('file_name, file_url')
+      .eq('assignment_id', assignmentId)
+      .eq('student_id', auth.caller.userId)
+      .maybeSingle();
+    fileUrl = prev?.file_url ?? null;
+    fileName = prev?.file_name ?? null;
+  }
+  if (!fileUrl && !text) return { success: false, error: 'Please upload a file or enter an answer.' };
 
   const { error } = await admin.from('classroom_submissions').upsert(
     {
@@ -239,7 +257,7 @@ export async function submitAssignment(
     },
     { onConflict: 'assignment_id,student_id' },
   );
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Assignment submitted.' };
 }
 
@@ -256,19 +274,6 @@ export async function listSubmissions(assignmentId: string): Promise<ClassroomSu
     .order('submitted_at', { ascending: false })
     .limit(10000);
   return (data || []).map(rowToSubmission);
-}
-
-export async function getMySubmission(assignmentId: string, _studentId?: string): Promise<ClassroomSubmission | null> {
-  const caller = await requireRole('student');
-  if (!isUuid(assignmentId)) return null;
-  const admin = await createServiceRoleClient();
-  const { data } = await admin
-    .from('classroom_submissions')
-    .select('*')
-    .eq('assignment_id', assignmentId)
-    .eq('student_id', caller.userId)
-    .maybeSingle();
-  return data ? rowToSubmission(data) : null;
 }
 
 export async function gradeSubmission(submissionId: string, grade: number): Promise<ActionResult> {
@@ -291,7 +296,7 @@ export async function gradeSubmission(submissionId: string, grade: number): Prom
     .from('classroom_submissions')
     .update({ marks_obtained: g, status: 'Graded', graded_at: new Date().toISOString() })
     .eq('id', submissionId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Grade saved.' };
 }
 

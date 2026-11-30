@@ -38,11 +38,11 @@ export function StudentProfileClientPage({ initialStudentData, basePath = '/admi
 
     const confirmDeleteStudent = async () => {
         if (!studentData?.profile) return;
-        const { id, name } = studentData.profile;
+        const { id } = studentData.profile;
         const result = await deleteStudent(id);
 
         if (result.success) {
-            toast({ title: "Student Deleted", description: result.message });
+            toast({ title: "Student Deactivated", description: result.message });
             router.push(`${basePath}/students`);
         } else {
             toast({ variant: "destructive", title: "Deletion Failed", description: result.error });
@@ -72,15 +72,15 @@ export function StudentProfileClientPage({ initialStudentData, basePath = '/admi
                                 <AlertDialog>
                                     <AlertDialogTrigger asChild>
                                         <Button variant="destructive" className="gap-2">
-                                            <Trash2 className="h-4 w-4" /> Delete Student
+                                            <Trash2 className="h-4 w-4" /> Deactivate Student
                                         </Button>
                                     </AlertDialogTrigger>
                                     <AlertDialogContent>
                                         <AlertDialogHeader>
                                             <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
                                             <AlertDialogDescription>
-                                                This action cannot be undone. This will permanently delete the profile for
-                                                <span className="font-semibold"> {profile.name} ({profile.collegeId})</span>.
+                                                This deactivates
+                                                <span className="font-semibold"> {profile.name} ({profile.collegeId})</span>. Their sign-in is blocked; marks, fees, attendance and other records are kept. Set their status back to Active to restore access.
                                             </AlertDialogDescription>
                                         </AlertDialogHeader>
                                         <AlertDialogFooter>
@@ -89,7 +89,7 @@ export function StudentProfileClientPage({ initialStudentData, basePath = '/admi
                                                 className="bg-destructive hover:bg-destructive/90"
                                                 onClick={confirmDeleteStudent}
                                             >
-                                                Delete
+                                                Deactivate
                                             </AlertDialogAction>
                                         </AlertDialogFooter>
                                     </AlertDialogContent>
@@ -192,7 +192,7 @@ export function StudentProfileClientPage({ initialStudentData, basePath = '/admi
                                 <span className="text-sm text-muted-foreground">Cumulative GPA (CGPA)</span>
                                 <span className="text-2xl font-bold">{marks.cgpa?.toFixed(2) || 'N/A'}</span>
                             </div>
-                            <p className="text-xs text-muted-foreground">Improved from last semester</p>
+                            <p className="text-xs text-muted-foreground">Across all graded courses (failed courses count as 0 points)</p>
                             <h4 className="font-semibold text-sm pt-2">Recent Grades:</h4>
                             <Table>
                                 <TableHeader>

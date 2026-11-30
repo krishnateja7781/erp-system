@@ -20,10 +20,9 @@ declare
 begin
   foreach t in array array[
     'profiles', 'students', 'teachers', 'employees', 'academic_terms', 'courses', 'classrooms', 'classes',
-    'timetables', 'attendance', 'attendance_sessions', 'marks', 'exams', 'exam_marks', 'promotions',
+    'timetables', 'attendance', 'attendance_sessions', 'marks', 'exams', 'promotions',
     'fee_structures', 'fees', 'fee_payments', 'hostels', 'hostel_rooms', 'hostel_allocations',
-    'hostel_complaints', 'hostel_menu', 'books', 'book_issues', 'placement_opportunities',
-    'placement_applications', 'notifications', 'classroom_members', 'classroom_posts',
+    'hostel_complaints', 'hostel_menu', 'books', 'book_issues', 'notifications', 'classroom_members', 'classroom_posts',
     'classroom_assignments', 'classroom_submissions', 'classroom_notes', 'counters',
     'dashboard_cache', 'audit_log', 'exam_sessions', 'login_events', 'rate_limits', 'resumes', 'backlogs', 'backlog_attempts'
   ] loop
@@ -51,10 +50,24 @@ revoke select on public.audit_log, public.counters, public.dashboard_cache, publ
 -- ---------------------------------------------------------------------------
 -- Function privileges: everything server-only, except helpers used by policies.
 -- ---------------------------------------------------------------------------
-revoke execute on all functions in schema public from public, anon, authenticated;
-grant execute on all functions in schema public to service_role;
+-- Only our own functions (extension functions such as pg_trgm's are owned by the
+-- platform and left alone, which also avoids "no privileges were granted" warnings).
+do $$
+declare
+  f record;
+begin
+  for f in
+    select p.oid::regprocedure as sig
+    from pg_proc p
+    where p.pronamespace = 'public'::regnamespace
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+  loop
+    execute format('revoke execute on function %s from public, anon, authenticated', f.sig);
+    execute format('grant execute on function %s to service_role', f.sig);
+  end loop;
+end;
+$$;
 grant execute on function public.is_classroom_member(uuid) to authenticated;
-grant execute on function public.current_app_role() to authenticated;
 
 -- Future functions/tables created by migrations follow the same rule.
 alter default privileges in schema public revoke execute on functions from public, anon, authenticated;
@@ -91,8 +104,6 @@ drop policy if exists courses_read on public.courses;
 create policy courses_read on public.courses for select to authenticated using (true);
 drop policy if exists books_read on public.books;
 create policy books_read on public.books for select to authenticated using (true);
-drop policy if exists opportunities_read on public.placement_opportunities;
-create policy opportunities_read on public.placement_opportunities for select to authenticated using (true);
 drop policy if exists academic_terms_read on public.academic_terms;
 create policy academic_terms_read on public.academic_terms for select to authenticated using (true);
 
@@ -122,9 +133,6 @@ create policy marks_self_read on public.marks for select to authenticated
   using (student_id in (select id from public.students where profile_id = auth.uid()));
 drop policy if exists fees_self_read on public.fees;
 create policy fees_self_read on public.fees for select to authenticated
-  using (student_id in (select id from public.students where profile_id = auth.uid()));
-drop policy if exists applications_self_read on public.placement_applications;
-create policy applications_self_read on public.placement_applications for select to authenticated
   using (student_id in (select id from public.students where profile_id = auth.uid()));
 drop policy if exists backlogs_self_read on public.backlogs;
 create policy backlogs_self_read on public.backlogs for select to authenticated
@@ -169,7 +177,7 @@ begin
                   and (storage.foldername(name))[3] = auth.uid()::text
                   and public.is_classroom_member(((storage.foldername(name))[1])::uuid))$p$;
 
-    -- upsert:true in the upload helpers needs UPDATE on the uploader's own objects.
+    -- Uploads never overwrite (unique names), but keep UPDATE for the uploader's own objects.
     execute 'drop policy if exists "submissions: uploader can replace" on storage.objects';
     execute $p$create policy "submissions: uploader can replace" on storage.objects for update to authenticated
       using (bucket_id = 'submissions' and owner = auth.uid())$p$;

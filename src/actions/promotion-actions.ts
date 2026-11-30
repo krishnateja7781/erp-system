@@ -4,6 +4,7 @@ import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
 import { fetchAllRows } from '@/lib/db';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
 
 const PROMOTION_ADMINS = ['super_admin'] as const;
 
@@ -50,7 +51,7 @@ export async function promoteStudentsBatch(studentIds: string[], academicYear: s
     p_promoted_by: auth.caller.userId,
     p_academic_year: String(academicYear || new Date().getFullYear()),
   });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
 
   const details = ((data as any[]) || []).map((r) => ({
     studentId: r.student_id,

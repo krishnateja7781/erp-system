@@ -13,7 +13,7 @@ import { TimetableGrid } from '@/components/shared/TimetableGrid';
 import { useRouter } from 'next/navigation';
 import { getTeacherProfileDetails } from '@/actions/dashboard-actions';
 import type { FullTeacherData, ScheduleEntry } from '@/lib/types';
-import Link from "next/link";
+import Link from '@/components/app-link';
 import { getMyTeacherId } from '@/actions/teacher-actions';
 
 
@@ -51,13 +51,6 @@ export default function TeacherProfilePage() {
         return () => { isMounted = false; };
     }, []);
 
-    const handleEditProfile = () => {
-        if (teacherData?.profile.id) {
-            router.push(`/admin/staff?action=edit&id=${teacherData.profile.id}`);
-        } else {
-            toast({ title: "Info", description: "Cannot edit profile without a valid ID." });
-        }
-    };
 
     const handleTimetableClick = (day: ScheduleEntry['day'], period: ScheduleEntry['period'], entry: (ScheduleEntry & { classId?: string }) | null) => {
         if (entry && entry.classId) {
@@ -100,7 +93,7 @@ export default function TeacherProfilePage() {
             <Card className="card-elevated">
                 <CardHeader className="flex flex-col items-center text-center md:flex-row md:items-start md:text-left space-y-4 md:space-y-0 md:space-x-6">
                     <Avatar className="h-24 w-24 border">
-                        <AvatarImage src={profile?.avatarUrl || undefined} alt={profile?.name || 'Teacher'} data-ai-hint={`${profile?.department || ''} teacher`} />
+                        <AvatarImage src={profile?.avatarUrl || undefined} alt={profile?.name || 'Teacher'} />
                         <AvatarFallback className="text-3xl">{profile?.initials || '?'}</AvatarFallback>
                     </Avatar>
                     <div className="flex-1">

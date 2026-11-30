@@ -4,13 +4,19 @@ import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, requireStudentAccess, isUuid } from '@/lib/auth-guard';
 import type { ActionResult } from '@/lib/types';
 import { revalidatePath } from 'next/cache';
+import { publicError } from '@/lib/errors';
+import { todayInInstitution } from '@/lib/utils';
 
 const HOSTEL_STAFF = ['emp:hostel_management'] as const;
 const COMPLAINT_STATUSES = ['Pending', 'In Progress', 'Resolved'] as const;
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-const DEFAULT_FACILITIES = ['WiFi', 'Mess', 'Laundry', 'Security'];
-const DEFAULT_RULES = ['No loud music after 10 PM.', 'Guests allowed only in lobby.', 'Alcohol and smoking strictly prohibited.'];
+/** Cleans a staff-entered list (facilities / rules): trimmed, no blanks or duplicates, bounded. */
+function cleanList(value: unknown, maxItems = 30, maxLen = 200): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const items = Array.from(new Set(value.map((v) => String(v ?? '').trim()).filter(Boolean)));
+  return items.length > maxItems || items.some((v) => v.length > maxLen) ? null : items;
+}
 
 export interface NewHostelPayload {
   name: string;
@@ -55,10 +61,10 @@ export async function getHostels(): Promise<any[]> {
       wardenEmail: h.warden_email,
       wardenOffice: h.warden_office,
       totalRooms: h.hostel_rooms?.length || 0,
-      capacity: h.capacity || bedCapacity,
+      capacity: bedCapacity || h.capacity || 0,
       occupied,
       currentOccupancy: occupied,
-      facilities: h.facilities?.length ? h.facilities : DEFAULT_FACILITIES,
+      facilities: h.facilities || [],
       contactEmail: h.warden_email || null,
     };
   });
@@ -108,28 +114,30 @@ export async function getHostelDetails(hostelId: string): Promise<any> {
     });
 
   const occupied = rooms.reduce((sum: number, r: any) => sum + r.residents.length, 0);
+  // Bed capacity is the sum of the rooms' beds (same rule as the hostel list).
+  const bedCapacity = rooms.reduce((sum: number, r: any) => sum + (Number(r.capacity) || 0), 0);
 
   return {
     id: h.id,
     name: h.name,
-    type: h.type || 'Boys',
+    type: h.type || '',
     status: h.status || 'Operational',
     wardenName: h.warden_name,
     warden: { name: h.warden_name || '', contact: h.warden_contact || '', email: h.warden_email || '', office: h.warden_office || '' },
     wardenContact: h.warden_contact,
     wardenEmail: h.warden_email,
     wardenOffice: h.warden_office,
-    capacity: h.capacity || 0,
+    capacity: bedCapacity || h.capacity || 0,
     occupied,
     currentOccupancy: occupied,
     totalRooms: rooms.length,
     contactEmail: h.warden_email || '',
     contactPhone: h.warden_contact || '',
-    description: h.description || 'On-campus student accommodation.',
-    amenities: h.facilities?.length ? h.facilities : DEFAULT_FACILITIES,
-    facilities: h.facilities?.length ? h.facilities : DEFAULT_FACILITIES,
-    rulesHighlight: h.rules?.length ? h.rules : DEFAULT_RULES,
-    rules: h.rules?.length ? h.rules : DEFAULT_RULES,
+    description: h.description || '',
+    amenities: h.facilities || [],
+    facilities: h.facilities || [],
+    rulesHighlight: h.rules || [],
+    rules: h.rules || [],
     rooms,
     complaints: ((complaintsData || []) as any[]).map((c) => ({
       id: c.id,
@@ -159,7 +167,7 @@ export async function addHostel(payload: NewHostelPayload): Promise<ActionResult
     warden_email: payload.wardenEmail || null,
     warden_office: payload.wardenOffice || null,
   });
-  if (error) return { success: false, error: error.code === '23505' ? 'A hostel with this name already exists.' : error.message };
+  if (error) return { success: false, error: error.code === '23505' ? 'A hostel with this name already exists.' : publicError(error) };
   revalidateHostels();
   return { success: true, message: 'Hostel added successfully.' };
 }
@@ -175,6 +183,32 @@ export async function updateHostelInfo(hostelId: string, payload: any): Promise<
     wardenContact: 'warden_contact', wardenEmail: 'warden_email', wardenOffice: 'warden_office',
   };
   for (const [k, col] of Object.entries(map)) if (payload?.[k] !== undefined) patch[col] = payload[k];
+  if (patch.name !== undefined && !String(patch.name).trim()) return { success: false, error: 'Hostel name is required.' };
+  if (patch.capacity !== undefined) {
+    const capacity = Number(patch.capacity);
+    if (!Number.isInteger(capacity) || capacity < 0 || capacity > 100000) return { success: false, error: 'Capacity must be a whole number.' };
+    patch.capacity = capacity;
+  }
+  if (patch.type !== undefined) {
+    patch.type = patch.type || null;
+    if (patch.type && !['Boys', 'Girls', 'Co-ed', 'Staff'].includes(String(patch.type))) return { success: false, error: 'Invalid hostel type.' };
+  }
+  if (patch.status !== undefined && !['Operational', 'Under Maintenance', 'Closed'].includes(String(patch.status))) {
+    return { success: false, error: 'Invalid status.' };
+  }
+  // The edit dialog sends facilities as `amenities` and rules as `rulesHighlight`.
+  const facilities = payload?.amenities ?? payload?.facilities;
+  if (facilities !== undefined) {
+    const list = cleanList(facilities);
+    if (!list) return { success: false, error: 'Up to 30 amenities, each under 200 characters.' };
+    patch.facilities = list;
+  }
+  const rules = payload?.rulesHighlight ?? payload?.rules;
+  if (rules !== undefined) {
+    const list = cleanList(rules);
+    if (!list) return { success: false, error: 'Up to 30 rules, each under 200 characters.' };
+    patch.rules = list;
+  }
   if (payload?.warden) {
     if (payload.warden.name !== undefined) patch.warden_name = payload.warden.name;
     if (payload.warden.contact !== undefined) patch.warden_contact = payload.warden.contact;
@@ -185,7 +219,7 @@ export async function updateHostelInfo(hostelId: string, payload: any): Promise<
 
   const admin = await createServiceRoleClient();
   const { error } = await admin.from('hostels').update(patch).eq('id', hostelId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   revalidateHostels(hostelId);
   return { success: true, message: 'Hostel details updated.' };
 }
@@ -208,7 +242,7 @@ export async function addHostelRoom(hostelId: string, payload: any): Promise<Act
     floor: parseInt(roomNumber.replace(/\D/g, '').substring(0, 1), 10) || 1,
     capacity,
   });
-  if (error) return { success: false, error: error.code === '23505' ? `Room ${roomNumber} already exists in this hostel.` : error.message };
+  if (error) return { success: false, error: error.code === '23505' ? `Room ${roomNumber} already exists in this hostel.` : publicError(error) };
   revalidateHostels(hostelId);
   return { success: true, message: 'Room added successfully.' };
 }
@@ -221,7 +255,7 @@ export async function deleteHostelRoom(roomId: string): Promise<ActionResult> {
   const { count } = await admin.from('hostel_allocations').select('id', { count: 'exact', head: true }).eq('room_id', roomId).eq('status', 'Active');
   if ((count || 0) > 0) return { success: false, error: 'Vacate all residents before deleting this room.' };
   const { error } = await admin.from('hostel_rooms').delete().eq('id', roomId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   revalidateHostels();
   return { success: true, message: 'Room deleted successfully.' };
 }
@@ -233,7 +267,7 @@ export async function allocateStudentToRoom(roomId: string, studentId: string): 
   if (!isUuid(roomId) || !isUuid(studentId)) return { success: false, error: 'Room and student are required.' };
   const admin = await createServiceRoleClient();
   const { data, error } = await admin.rpc('allocate_hostel_room', { p_room_id: roomId, p_student_id: studentId, p_allocated_by: auth.caller.userId });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   if (data && data.success === false) return { success: false, error: data.error };
   revalidateHostels();
   return { success: true, message: 'Student allocated successfully.' };
@@ -247,11 +281,11 @@ export async function removeStudentFromRoom(roomId: string, studentId: string): 
   // Vacate rather than delete, so residence history is kept.
   const { error } = await admin
     .from('hostel_allocations')
-    .update({ status: 'Vacated', to_date: new Date().toISOString().slice(0, 10) })
+    .update({ status: 'Vacated', to_date: todayInInstitution() })
     .eq('room_id', roomId)
     .eq('student_id', studentId)
     .eq('status', 'Active');
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   revalidateHostels();
   return { success: true, message: 'Student removed from room.' };
 }
@@ -261,8 +295,15 @@ export async function deleteHostel(hostelId: string): Promise<ActionResult> {
   if (!auth.ok) return { success: false, error: auth.error };
   if (!isUuid(hostelId)) return { success: false, error: 'Invalid hostel.' };
   const admin = await createServiceRoleClient();
+  // Never delete a hostel with residents: that would erase their allocation history.
+  const { data: rooms } = await admin.from('hostel_rooms').select('id').eq('hostel_id', hostelId);
+  const roomIds = (rooms || []).map((r: any) => r.id);
+  if (roomIds.length > 0) {
+    const { count } = await admin.from('hostel_allocations').select('id', { count: 'exact', head: true }).in('room_id', roomIds).eq('status', 'Active');
+    if ((count || 0) > 0) return { success: false, error: 'Vacate all residents before deleting this hostel, or set its status to Closed.' };
+  }
   const { error } = await admin.from('hostels').delete().eq('id', hostelId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   revalidateHostels();
   return { success: true, message: 'Hostel deleted.' };
 }
@@ -285,13 +326,6 @@ export async function getAllocatableStudents(hostelId: string): Promise<{ id: st
   }));
 }
 
-export async function getUnallocatedStudentsCount(): Promise<number> {
-  await requireRole(...HOSTEL_STAFF);
-  const admin = await createServiceRoleClient();
-  const { data } = await admin.rpc('get_unallocated_hosteler_count');
-  return Number(data) || 0;
-}
-
 export async function updateComplaintStatus(_hostelId: string, complaintId: string, status: string): Promise<ActionResult> {
   const auth = await authorize(...HOSTEL_STAFF);
   if (!auth.ok) return { success: false, error: auth.error };
@@ -299,7 +333,7 @@ export async function updateComplaintStatus(_hostelId: string, complaintId: stri
   if (!(COMPLAINT_STATUSES as readonly string[]).includes(status)) return { success: false, error: 'Invalid status.' };
   const admin = await createServiceRoleClient();
   const { error } = await admin.from('hostel_complaints').update({ status }).eq('id', complaintId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Complaint status updated.' };
 }
 
@@ -328,7 +362,7 @@ export async function logComplaint(payload: { studentId: string; studentName: st
       description: issue.slice(0, 2000),
       status: 'Pending',
     });
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
     return { success: true, message: 'Complaint submitted successfully.' };
   } catch (e: any) {
     return { success: false, error: e.message };
@@ -396,6 +430,6 @@ export async function updateHostelMenu(hostelId: string, dayOfWeek: string, payl
     },
     { onConflict: 'hostel_id,day_of_week' },
   );
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Menu updated successfully.' };
 }

@@ -4,11 +4,8 @@
 import { PERIOD_SLOTS } from '@/lib/utils';
 
 import * as React from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import { Loader2, BookOpen, CheckCircle, CalendarDays, DollarSign, AlertTriangle, RefreshCw, Download } from "lucide-react";
+import { BookOpen, CheckCircle, CalendarDays, AlertTriangle, RefreshCw, Download } from "lucide-react";
 import { getStudentDashboardData, type StudentDashboardData } from '@/actions/dashboard-actions';
-import { getMyStudentProfile } from '@/actions/student-actions';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
@@ -28,13 +25,13 @@ export default function StudentDashboardPage() {
         setError(null);
 
         try {
-            const profile = await getMyStudentProfile();
-            if (!profile) {
-                setError("Login information not found. Please log in again.");
+            // One server call: the action identifies the signed-in student itself.
+            const data = await getStudentDashboardData();
+            if (!data) {
+                setError("Could not load your dashboard. Please log in again.");
                 return;
             }
-            if (!isRefresh) setUserName(profile.name);
-            const data = await getStudentDashboardData(profile.studentId);
+            if (!isRefresh) setUserName(data.studentName);
             setDashboardData(data);
         } catch (err: any) {
             console.error("Failed to load dashboard data:", err);
@@ -197,7 +194,7 @@ export default function StudentDashboardPage() {
                 description="An overview of your scheduled classes for the week."
                 headerAction={
                     <Button variant="outline" onClick={handleDownload}>
-                        <Download className="mr-2 h-4 w-4" /> Download (WIP)
+                        <Download className="mr-2 h-4 w-4" /> Download (.ics)
                     </Button>
                 }
             />

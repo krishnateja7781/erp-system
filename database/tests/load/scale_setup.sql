@@ -13,7 +13,6 @@ insert into courses (id, code, name, program, branch, semester, credits) values 
 insert into classes (id, course_id, teacher_id, program, branch, section, year, academic_year, semester)
 values ('dddddddd-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'B.Tech', 'ECE', 'A', 2, '2', 3);
 insert into classrooms (id, name, owner_id, owner_name, invite_code) values ('eeeeeeee-0000-0000-0000-000000000001', 'Signals Room', '00000000-0000-0000-0000-000000000002', 'Tara', 'LOAD123');
-insert into placement_opportunities (id, company_name, role_title, deadline) values ('ffffffff-0000-0000-0000-000000000001', 'MegaCorp', 'Engineer', current_date + 30);
 
 \echo '--- one teacher marks attendance for 5,000 students (single upsert)'
 insert into attendance (class_id, student_id, teacher_id, date, period, status)
@@ -40,7 +39,6 @@ insert into exams (course_id, program, branch, semester, exam_type, exam_date) v
 select broadcast_notification(null, 'Load test', 'Hello everyone', 'info', null, null);
 
 \echo '--- read paths'
-select count(*) as roster from get_section_attendance_summary('B.Tech', 'ECE', 3, 'A', null, null, null);
 select count(*) as eligibility_rows, count(*) filter (where is_eligible) as eligible from get_exam_eligibility((select id from exams where exam_type = 'Final'), 75);
 select (get_admin_dashboard_stats(0)->>'total_students') as dashboard_students;
 select sum(student_count) as session_rows from attendance_sessions where class_id = 'dddddddd-0000-0000-0000-000000000001';

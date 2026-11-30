@@ -5,6 +5,8 @@ import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
 import { fetchAllRows } from '@/lib/db';
 import type { Book, ActionResult } from '@/lib/types';
 import { revalidatePath } from 'next/cache';
+import { publicError } from '@/lib/errors';
+import { isHttpUrl } from '@/lib/url-safety';
 
 const LIBRARIANS = ['emp:library_management'] as const;
 
@@ -33,6 +35,8 @@ export async function addBook(bookData: Partial<Book>): Promise<ActionResult> {
   if (!auth.ok) return { success: false, error: auth.error };
   if (!bookData?.title?.trim()) return { success: false, error: 'Title is required.' };
   const copies = Math.max(1, Number(bookData.total_copies) || 1);
+  if (copies > 10000) return { success: false, error: 'Total copies is too large.' };
+  if (bookData.digital_url && !isHttpUrl(bookData.digital_url)) return { success: false, error: 'Digital link must be a valid http(s) URL.' };
 
   const admin = await createServiceRoleClient();
   const { error } = await admin.from('books').insert({
@@ -49,7 +53,7 @@ export async function addBook(bookData: Partial<Book>): Promise<ActionResult> {
     digital_url: bookData.digital_url || null,
     added_by: auth.caller.userId,
   });
-  if (error) return { success: false, error: error.code === '23505' ? 'A book with this ISBN already exists.' : error.message };
+  if (error) return { success: false, error: error.code === '23505' ? 'A book with this ISBN already exists.' : publicError(error) };
   revalidateLibrary();
   return { success: true, message: 'Book added successfully.' };
 }
@@ -61,18 +65,20 @@ export async function updateBook(id: string, updates: Partial<Book>): Promise<Ac
   if (!isUuid(id)) return { success: false, error: 'Invalid book.' };
   const admin = await createServiceRoleClient();
 
+  if (updates?.digital_url && !isHttpUrl(updates.digital_url)) return { success: false, error: 'Digital link must be a valid http(s) URL.' };
+  if (updates?.title !== undefined && !String(updates.title).trim()) return { success: false, error: 'Title is required.' };
   const patch: Record<string, unknown> = {};
   for (const k of ['title', 'author', 'category', 'source', 'description', 'publisher', 'published_year', 'digital_url', 'isbn'] as const) {
     if (updates?.[k] !== undefined) patch[k] = updates[k];
   }
   if (updates?.total_copies !== undefined) {
     const { data, error } = await admin.rpc('set_book_total_copies', { p_book_id: id, p_total: Number(updates.total_copies) });
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
     if (data && data.success === false) return { success: false, error: data.error };
   }
   if (Object.keys(patch).length > 0) {
     const { error } = await admin.from('books').update(patch).eq('id', id);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
   }
   revalidateLibrary();
   return { success: true, message: 'Book updated successfully.' };
@@ -86,7 +92,7 @@ export async function deleteBook(id: string): Promise<ActionResult> {
   const { count } = await admin.from('book_issues').select('id', { count: 'exact', head: true }).eq('book_id', id).eq('status', 'Issued');
   if ((count || 0) > 0) return { success: false, error: 'This book has copies on loan. Record their return before deleting it.' };
   const { error } = await admin.from('books').delete().eq('id', id);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   revalidateLibrary();
   return { success: true, message: 'Book deleted successfully.' };
 }
@@ -148,7 +154,7 @@ export async function issueBook(bookId: string, borrowerIdentifier: string, days
     p_days: Math.min(Math.max(1, Number(days) || 14), 90),
     p_issued_by: auth.caller.userId,
   });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   if (data && data.success === false) return { success: false, error: data.error };
   revalidateLibrary();
   return { success: true, message: 'Book issued successfully.' };
@@ -160,7 +166,7 @@ export async function returnBook(issueId: string): Promise<ActionResult> {
   if (!isUuid(issueId)) return { success: false, error: 'Invalid loan.' };
   const admin = await createServiceRoleClient();
   const { data, error } = await admin.rpc('return_book', { p_issue_id: issueId });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   if (data && data.success === false) return { success: false, error: data.error };
   revalidateLibrary();
   const fine = Number(data?.fine) || 0;
@@ -217,6 +223,8 @@ export async function searchGoogleBooks(query: string): Promise<GoogleBookVolume
   try {
     const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=12`, {
       next: { revalidate: 3600 },
+      // A slow third-party API must not hang the librarian's request.
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return [];
     const data = await res.json();
@@ -230,19 +238,21 @@ export async function importGoogleBook(googleBookData: GoogleBookVolume): Promis
   const auth = await authorize(...LIBRARIANS);
   if (!auth.ok) return { success: false, error: auth.error };
   const v = googleBookData?.volumeInfo;
-  if (!v?.title) return { success: false, error: 'Invalid book data.' };
+  if (!v?.title || typeof v.title !== 'string') return { success: false, error: 'Invalid book data.' };
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(googleBookData.id || ''))) return { success: false, error: 'Invalid Google Books id.' };
+  const cover = v.imageLinks?.thumbnail?.replace(/^http:/, 'https:');
 
   const isbn = (v.industryIdentifiers?.find((i) => i.type === 'ISBN_13') || v.industryIdentifiers?.find((i) => i.type === 'ISBN_10'))?.identifier || null;
   const year = v.publishedDate ? parseInt(v.publishedDate.substring(0, 4), 10) : NaN;
 
   const admin = await createServiceRoleClient();
   const { error } = await admin.from('books').insert({
-    title: v.title,
+    title: v.title.slice(0, 500),
     isbn,
     author: v.authors?.join(', ') || 'Unknown Author',
     category: v.categories?.[0] || 'General',
     description: (v.description || '').slice(0, 5000),
-    cover_url: v.imageLinks?.thumbnail?.replace('http:', 'https:') || null,
+    cover_url: isHttpUrl(cover) ? cover : null,
     publisher: v.publisher || null,
     published_year: Number.isNaN(year) ? null : year,
     total_copies: 1,
@@ -251,7 +261,7 @@ export async function importGoogleBook(googleBookData: GoogleBookVolume): Promis
     digital_url: `https://books.google.com/books?id=${encodeURIComponent(googleBookData.id)}`,
     added_by: auth.caller.userId,
   });
-  if (error) return { success: false, error: error.code === '23505' ? 'This book is already in the catalogue.' : error.message };
+  if (error) return { success: false, error: error.code === '23505' ? 'This book is already in the catalogue.' : publicError(error) };
   revalidateLibrary();
   return { success: true, message: 'Book imported from Google Books successfully.' };
 }

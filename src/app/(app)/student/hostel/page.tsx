@@ -1,7 +1,8 @@
 'use client';
 
+import { todayDayName } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Building, User, Phone, Wrench, Loader2, Utensils, IndianRupee, MapPin, SearchCheck, Coffee, Sun, Sunset, Moon, Sparkles, CreditCard, ChevronRight, CalendarCheck } from "lucide-react";
+import { User, Phone, Wrench, Loader2, Utensils, IndianRupee, MapPin, SearchCheck, Coffee, Sun, Sunset, Moon, Sparkles, CreditCard, ChevronRight, CalendarCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import * as React from 'react';
@@ -13,8 +14,8 @@ import { logComplaint, getStudentHostelData, getHostelMenu } from "@/actions/hos
 import { getMyStudentProfile } from '@/actions/student-actions';
 import { getStudentFeeDetails } from '@/actions/fee-actions';
 import { Progress } from "@/components/ui/progress";
-import Link from "next/link";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import Link from '@/components/app-link';
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type Complaint = { id: string; date: string; issue: string; status: 'Pending' | 'In Progress' | 'Resolved'; };
 type HostelData = { hostelId: string | null; hostelName: string | null; roomNumber: string | null; wardenName: string | null; wardenContact: string | null; };
@@ -42,8 +43,8 @@ export default function StudentHostelPage() {
     const [error, setError] = React.useState<string | null>(null);
     const [isComplaintDialogOpen, setIsComplaintDialogOpen] = React.useState(false);
     
-    const today = new Date().getDay();
-    const [selectedDay, setSelectedDay] = React.useState<string>(DAYS[today]);
+    const todayName = todayDayName();
+    const [selectedDay, setSelectedDay] = React.useState<string>(todayName);
 
     const loadData = React.useCallback(async () => {
         setIsLoading(true);
@@ -120,9 +121,8 @@ export default function StudentHostelPage() {
 
     return (
         <div className="space-y-6 max-w-7xl mx-auto pb-10 animate-in fade-in slide-in-from-bottom-6 duration-700">
-            {/* HER0 SECTION */}
+            {/* Hero section */}
             <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-900 via-purple-900 to-indigo-800 p-8 sm:p-10 text-white shadow-2xl">
-                <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10 mix-blend-overlay"></div>
                 <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
                 <div className="absolute bottom-0 left-0 w-48 h-48 bg-blue-500/20 rounded-full blur-2xl translate-y-1/2 -translate-x-1/2" />
                 
@@ -184,9 +184,9 @@ export default function StudentHostelPage() {
                                             <TabsTrigger 
                                                 key={day} 
                                                 value={day} 
-                                                className={`rounded-lg px-4 py-2 ${day === DAYS[today] ? 'font-bold' : ''}`}
+                                                className={`rounded-lg px-4 py-2 ${day === todayName ? 'font-bold' : ''}`}
                                             >
-                                                {day === DAYS[today] ? `Today (${day})` : day}
+                                                {day === todayName ? `Today (${day})` : day}
                                             </TabsTrigger>
                                         ))}
                                     </TabsList>
@@ -311,7 +311,7 @@ export default function StudentHostelPage() {
                                     <Button asChild className="w-full bg-foreground text-background hover:bg-foreground/90 rounded-xl py-6 shadow-md group">
                                         <Link href="/student/fees">
                                             <CreditCard className="mr-2 h-4 w-4 transition-transform group-hover:-translate-y-0.5" /> 
-                                            Pay Now
+                                            View hostel dues
                                             <ChevronRight className="ml-auto h-4 w-4 opacity-70 transition-transform group-hover:translate-x-1" />
                                         </Link>
                                     </Button>

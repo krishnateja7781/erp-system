@@ -4,15 +4,14 @@
 import * as React from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from '@/components/ui/button';
-import { Download, Loader2, AlertTriangle, RefreshCw } from 'lucide-react';
-import { Bar, BarChart, Area, AreaChart, CartesianGrid, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from "recharts";
+import { Download, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Bar, BarChart, Area, AreaChart, CartesianGrid, XAxis, YAxis, Legend } from "recharts";
 import { ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { getStudentPerformanceData } from '@/actions/student-actions';
 import type { StudentPerformanceData } from '@/actions/student-actions';
 import { getMyStudentProfile } from '@/actions/student-actions';
 import { useToast } from '@/hooks/use-toast';
-import { jsPDF } from 'jspdf';
-import html2canvas from 'html2canvas';
+import { loadPdfTools, safeCanvasScale } from '@/lib/pdf-export';
 
 const marksChartConfig = {
   internals: { label: 'Internals', color: 'hsl(var(--chart-2))' },
@@ -62,8 +61,9 @@ export default function PerformancePage() {
     }
     toast({ title: "Info", description: "Generating PDF report..." });
     try {
+      const { jsPDF, html2canvas } = await loadPdfTools();
       const canvas = await html2canvas(reportRef.current, {
-        scale: 2,
+        scale: safeCanvasScale(reportRef.current),
         useCORS: true,
         logging: false,
         backgroundColor: null

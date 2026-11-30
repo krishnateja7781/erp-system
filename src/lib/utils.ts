@@ -6,9 +6,6 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-/** Number of students per section — USN 1-15 → A, 16-30 → B, etc. */
-export const SECTION_STRENGTH = 15;
-
 export function getInitials(name: string | null | undefined): string {
   if (!name) return '?';
   const nameParts = name.trim().split(' ');
@@ -27,8 +24,7 @@ export function formatDate(dateString: string | undefined | null, options?: Intl
     const defaultOptions: Intl.DateTimeFormatOptions = {
       year: 'numeric', month: 'short', day: 'numeric',
     };
-    // Handles both ISO strings and legacy timestamp-like objects
-    const date = new Date(typeof dateString === 'string' ? dateString : (dateString as any).toDate());
+    const date = new Date(dateString);
     if (isNaN(date.getTime())) {
       return "Invalid Date";
     }
@@ -39,18 +35,31 @@ export function formatDate(dateString: string | undefined | null, options?: Intl
   }
 }
 
-export function generatePassword(firstName: string, dob: string): string | null {
-  if (!firstName || !dob) return null;
-  const namePart = firstName.substring(0, 3).toUpperCase();
-  const dobDate = new Date(dob);
-  if (isNaN(dobDate.getTime())) {
-    console.error("Invalid DOB for password generation:", dob);
-    return null;
-  }
-  const day = ('0' + dobDate.getDate()).slice(-2);
-  const month = ('0' + (dobDate.getMonth() + 1)).slice(-2);
-  return `${namePart}${day}${month}`;
-};
+/**
+ * Random temporary password for admin-created accounts (12 chars, ~70 bits).
+ * Never derived from personal data: name + DOB passwords are guessable by anyone
+ * who knows the person. Accounts created with one must change it on first login.
+ */
+export function generateTempPassword(length = 12): string {
+  // No look-alike characters (0/O, 1/l/I) so it can be read out or copied by hand.
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = new Uint32Array(length);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
+/**
+ * Random 128-bit hex id. Unlike crypto.randomUUID(), getRandomValues also works
+ * on plain-HTTP pages (e.g. the app opened by LAN IP before it has a domain).
+ */
+export function randomId(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Minimum length for any password a user sets (NIST SP 800-63B). */
+export const MIN_PASSWORD_LENGTH = 8;
 
 // Period Schedule definitions (assuming standard generic hours)
 export const PERIOD_SLOTS: Record<number, { title: string, start: [number, number], end: [number, number] }> = {
@@ -63,38 +72,17 @@ export const PERIOD_SLOTS: Record<number, { title: string, start: [number, numbe
 };
 
 export function isPeriodActive(targetDateStr: string, periodNumber: number): boolean {
-  const now = new Date();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDateStr)) return false;
+  const now = institutionNow();
 
-  // Parse target date keeping local timezone in mind
-  const targetDateParts = targetDateStr.split('-');
-  if (targetDateParts.length !== 3) return false;
+  // ISO dates compare correctly as strings.
+  if (targetDateStr > now.date) return false; // future: never
+  if (targetDateStr < now.date) return true;  // past: back-filling is allowed
 
-  const targetYear = parseInt(targetDateParts[0], 10);
-  const targetMonth = parseInt(targetDateParts[1], 10) - 1; // JS months are 0-indexed
-  const targetDay = parseInt(targetDateParts[2], 10);
-
-  const targetDate = new Date(targetYear, targetMonth, targetDay);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-  // 1. If it's a future date, it's NOT allowed
-  if (targetDate > today) {
-    return false;
-  }
-
-  // 2. If it's a past date, it's always allowed (back-attendance)
-  if (targetDate < today) {
-    return true;
-  }
-
-  // 3. If it's today, check if the period has started
+  // Today: open once the period has started (5-minute early buffer, e.g. 8:55 for 9:00).
   const slot = PERIOD_SLOTS[periodNumber];
   if (!slot) return false;
-
-  const currentTotalMinutes = now.getHours() * 60 + now.getMinutes();
-  const startTotalMinutes = slot.start[0] * 60 + slot.start[1];
-
-  // Allow a 5-minute buffer before the class starts (e.g. 8:55 AM for a 9:00 AM class)
-  return currentTotalMinutes >= (startTotalMinutes - 5);
+  return now.minutes >= slot.start[0] * 60 + slot.start[1] - 5;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -119,10 +107,54 @@ export function periodFromStartTime(startTime: string | null | undefined): numbe
 
 const WEEK_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-/** Local weekday name, offset in days from today (0 = today, 1 = tomorrow). */
-export function todayDayName(offsetDays = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return WEEK_DAYS[d.getDay()];
+/**
+ * The institution's timezone. Every "today", "now" and weekday in the app is
+ * taken here — never from the server clock (usually UTC on a host) or from
+ * `toISOString()` (always UTC). In India, UTC is still "yesterday" until 05:30,
+ * so UTC-based dates mark attendance on the wrong day and flip exam status
+ * 5.5 hours late.
+ */
+export const INSTITUTION_TZ = process.env.NEXT_PUBLIC_INSTITUTION_TZ || 'Asia/Kolkata';
+
+export interface InstitutionNow {
+  /** YYYY-MM-DD */
+  date: string;
+  /** HH:MM:SS (24h), comparable with Postgres `time` strings */
+  time: string;
+  /** Minutes since midnight */
+  minutes: number;
+  /** Monday … Sunday */
+  dayName: string;
 }
 
+const tzFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: INSTITUTION_TZ,
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+  weekday: 'long', hourCycle: 'h23',
+});
+
+/** Current date/time in the institution's timezone (or at `at`). */
+export function institutionNow(at: Date = new Date()): InstitutionNow {
+  const parts: Record<string, string> = {};
+  for (const p of tzFormatter.formatToParts(at)) parts[p.type] = p.value;
+  const hour = parts.hour === '24' ? '00' : parts.hour;
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${hour}:${parts.minute}:${parts.second}`,
+    minutes: Number(hour) * 60 + Number(parts.minute),
+    dayName: parts.weekday,
+  };
+}
+
+/** Today's date (YYYY-MM-DD) in the institution's timezone. */
+export function todayInInstitution(): string {
+  return institutionNow().date;
+}
+
+/** Weekday name in the institution's timezone, offset in days from today (0 = today, 1 = tomorrow). */
+export function todayDayName(offsetDays = 0): string {
+  if (offsetDays === 0) return institutionNow().dayName;
+  const idx = WEEK_DAYS.indexOf(institutionNow().dayName);
+  return WEEK_DAYS[(((idx + offsetDays) % 7) + 7) % 7];
+}

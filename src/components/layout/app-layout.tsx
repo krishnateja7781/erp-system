@@ -3,7 +3,7 @@
 
 import * as React from "react";
 import type { ReactNode } from "react";
-import { Briefcase, Clipboard, GraduationCap, LogOut, Settings, ClipboardCheck, Library, Users, BookOpenCheck, CalendarClock, CalendarCheck, CalendarCog, Sparkles, Banknote, MessageSquare, MessageSquarePlus, FileSignature, Link2, Edit2, PenSquare, Home, ArrowLeft, BookOpen, Utensils } from "lucide-react";
+import { GraduationCap, LogOut, ArrowLeft } from "lucide-react";
 
 import {
   SidebarProvider,
@@ -17,7 +17,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { SidebarNav, type NavItem } from "./sidebar-nav";
-import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { NotificationBell } from "./notification-bell";
 import { ThemeToggle } from "./theme-toggle";
@@ -43,7 +42,6 @@ const studentNavItems: NavItem[] = [
   { href: "/student/exams", label: "Exams", icon: "ClipboardCheck" },
   { href: "/student/fees", label: "Fees", icon: "IndianRupee" },
   { href: "/student/hostel", label: "Hostel", icon: "Home" },
-  { href: "/student/opportunities", label: "Opportunities", icon: "Briefcase" },
   { href: "/student/library", label: "Library Catalog", icon: "Library" },
   { href: "/student/notifications", label: "Notifications", icon: "Bell" },
   { href: "/student/settings", label: "Settings", icon: "Settings" },
@@ -57,14 +55,16 @@ const adminNavItems: NavItem[] = [
   { href: "/admin/classes", label: "Classes", icon: "Library", color: "34, 211, 238" },
   { href: "/admin/timetables", label: "Timetables", icon: "CalendarClock", color: "45, 212, 191" },
   { href: "/admin/fees", label: "Fees", icon: "IndianRupee", color: "74, 222, 128" },
+  { href: "/admin/fees/amounts", label: "Fee Amounts", icon: "Settings", color: "74, 222, 128" },
   { href: "/admin/hostels", label: "Hostels", icon: "Home", color: "163, 230, 53" },
   { href: "/admin/attendance", label: "Overall Attendance", icon: "ClipboardCheck", color: "250, 204, 21" },
   { href: "/admin/marks", label: "Overall Marks", icon: "Edit", color: "251, 191, 36" },
   { href: "/admin/backlogs", label: "Backlogs", icon: "AlertTriangle", color: "248, 113, 113" },
   { href: "/admin/exams", label: "Exam Schedules", icon: "CalendarCog", color: "251, 146, 60" },
-  { href: "/admin/opportunities", label: "Opportunities", icon: "Briefcase", color: "251, 113, 133" },
+  { href: "/admin/promotion", label: "Promotion", icon: "TrendingUp", color: "52, 211, 153" },
   { href: "/admin/library", label: "Library Catalog", icon: "Library", color: "244, 114, 182" },
   { href: "/admin/notifications", label: "Notifications", icon: "Bell", color: "251, 191, 36" },
+  { href: "/admin/privacy", label: "Privacy & Data", icon: "ShieldCheck", color: "52, 211, 153" },
   { href: "/admin/settings", label: "Settings", icon: "Settings", color: "248, 113, 113" },
 ];
 
@@ -84,6 +84,7 @@ const teacherNavItems: NavItem[] = [
 const employeeNavItems: NavItem[] = [
   { href: "/employee/dashboard", label: "Dashboard", icon: "LayoutDashboard", multiColor: true },
   { href: "/employee/fees", label: "Fees", icon: "IndianRupee", color: "74, 222, 128" },
+  { href: "/employee/fees/amounts", label: "Fee Amounts", icon: "Settings", color: "74, 222, 128" },
   { href: "/employee/hostel", label: "Hostels", icon: "Home", color: "163, 230, 53" },
   { href: "/employee/hostel/fees", label: "Hostel Fees", icon: "IndianRupee", color: "163, 230, 100" },
   { href: "/employee/hostel/menu", label: "Food Menu", icon: "Utensils", color: "250, 204, 21" },
@@ -130,7 +131,7 @@ function AppLayoutInternal({ children, role, user, onLogout, pageHeaderActions: 
     case 'employee':
       navItems = employeeNavItems.filter(item => {
         if (item.href === '/employee/settings' || item.href === '/employee/dashboard' || item.href === '/employee/notifications') return true;
-        if (user.type === 'fee_management' && item.href === '/employee/fees') return true;
+        if (user.type === 'fee_management' && (item.href === '/employee/fees' || item.href === '/employee/fees/amounts')) return true;
         if (user.type === 'hostel_management' && (item.href === '/employee/hostel' || item.href === '/employee/hostel/fees' || item.href === '/employee/hostel/menu')) return true;
         if (user.type === 'student_staff_management' && (item.href === '/employee/users' || item.href === '/employee/students' || item.href === '/employee/teachers')) return true;
         if (user.type === 'exam_marks_management' && (

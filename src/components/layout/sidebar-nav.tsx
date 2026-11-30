@@ -1,7 +1,7 @@
 
 "use client";
 
-import Link from "next/link";
+import Link from '@/components/app-link';
 import { usePathname } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import * as Icons from "lucide-react"; 
@@ -19,6 +19,7 @@ type IconMap = {
 
 const iconMap: IconMap = {
   LayoutDashboard: Icons.LayoutDashboard,
+  ShieldCheck: Icons.ShieldCheck,
   User: Icons.User,
   BookCheck: Icons.BookCheck,
   BarChart3: Icons.BarChart3,
@@ -75,12 +76,16 @@ interface SidebarNavProps {
 
 export function SidebarNav({ items }: SidebarNavProps) {
   const pathname = usePathname();
+  // Only the most specific matching link is active (e.g. /admin/fees/amounts lights up
+  // "Fee Amounts", not "Fees" as well).
+  const matches = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/'));
+  const activeHref = items.map((i) => i.href).filter(matches).sort((x, y) => y.length - x.length)[0];
 
   return (
     <SidebarMenu className="space-y-0.5">
       {items.map((item) => {
         const IconComponent = iconMap[item.icon] || Icons.HelpCircle;
-        const isActive = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
+        const isActive = item.href === activeHref;
 
         return (
           <SidebarMenuItem key={item.href}>
@@ -97,7 +102,7 @@ export function SidebarNav({ items }: SidebarNavProps) {
                 '--nav-rgb': item.color,
               } as React.CSSProperties : undefined}
             >
-              <Link href={item.href} aria-current={isActive ? 'page' : undefined}>
+              <Link href={item.href} prefetch={false} aria-current={isActive ? 'page' : undefined}>
                 <IconComponent 
                   className={cn(
                     "flex-shrink-0 h-[18px] w-[18px] transition-colors duration-300",

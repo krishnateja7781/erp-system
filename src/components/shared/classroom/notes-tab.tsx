@@ -269,7 +269,7 @@ export function NotesTab({ classroomId, userId, userName, userRole }: NotesTabPr
                           const url = isNativeViewable
                             ? note.fileUrl
                             : `https://docs.google.com/viewer?url=${encodeURIComponent(note.fileUrl)}&embedded=true`;
-                          window.open(url, '_blank');
+                          window.open(url, '_blank', 'noopener,noreferrer');
                         }}
                       >
                         <Eye className="h-3.5 w-3.5" />

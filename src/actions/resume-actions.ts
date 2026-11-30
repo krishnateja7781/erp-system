@@ -5,6 +5,7 @@ import { requireStudentAccess } from '@/lib/auth-guard';
 import { resumeSchema, type ResumeFormValues } from '@/lib/resume-schema';
 import { calculateCGPA } from '@/lib/grading';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
 
 export interface SavedResume {
   values: ResumeFormValues;
@@ -68,16 +69,19 @@ export async function getMyResume(): Promise<SavedResume> {
 export async function saveMyResume(values: ResumeFormValues, templateId: string, showPhoto: boolean): Promise<ActionResult> {
   try {
     const { studentId } = await requireStudentAccess(null);
+    // Size check BEFORE validation: never hand an oversized payload to the schema parser.
+    let size = 0;
+    try { size = JSON.stringify(values ?? null).length; } catch { size = Infinity; }
+    if (size > 100_000) return { success: false, error: 'Resume is too long.' };
     const parsed = resumeSchema.safeParse(values);
     if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || 'Please fix the highlighted fields.' };
-    if (JSON.stringify(parsed.data).length > 100_000) return { success: false, error: 'Resume is too long.' };
 
     const admin = await createServiceRoleClient();
     const { error } = await admin.from('resumes').upsert(
       { student_id: studentId, template_id: String(templateId || 'modern-sidebar').slice(0, 60), show_photo: !!showPhoto, data: parsed.data },
       { onConflict: 'student_id' },
     );
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
     return { success: true, message: 'Resume saved.' };
   } catch (e: any) {
     return { success: false, error: e.message };

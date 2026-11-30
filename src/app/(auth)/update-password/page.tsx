@@ -1,26 +1,30 @@
 'use client';
 
 import * as React from 'react';
-import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2, KeyRound } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/lib/supabase-client';
+import { changePasswordAction } from '@/actions/auth-actions';
+import { MIN_PASSWORD_LENGTH } from '@/lib/utils';
 
 export default function UpdatePasswordPage() {
-  const router = useRouter();
   const { toast } = useToast();
   const [password, setPassword] = React.useState('');
   const [confirm, setConfirm] = React.useState('');
   const [isSaving, setIsSaving] = React.useState(false);
+  const [firstLogin, setFirstLogin] = React.useState(false);
+
+  React.useEffect(() => {
+    setFirstLogin(new URLSearchParams(window.location.search).get('reason') === 'first_login');
+  }, []);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 8) {
-      toast({ variant: 'destructive', title: 'Password too short', description: 'Use at least 8 characters.' });
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      toast({ variant: 'destructive', title: 'Password too short', description: `Use at least ${MIN_PASSWORD_LENGTH} characters.` });
       return;
     }
     if (password !== confirm) {
@@ -28,14 +32,15 @@ export default function UpdatePasswordPage() {
       return;
     }
     setIsSaving(true);
-    const { error } = await supabase.auth.updateUser({ password });
+    const result = await changePasswordAction(password);
     setIsSaving(false);
-    if (error) {
-      toast({ variant: 'destructive', title: 'Could not update password', description: error.message });
+    if (!result.success) {
+      toast({ variant: 'destructive', title: 'Could not update password', description: result.error || undefined });
       return;
     }
     toast({ title: 'Password updated', description: 'You can continue with your new password.' });
-    router.replace('/');
+    // Full navigation so the proxy sees the refreshed session cookie.
+    window.location.href = '/';
   };
 
   return (
@@ -46,7 +51,11 @@ export default function UpdatePasswordPage() {
             <KeyRound className="h-6 w-6" />
           </div>
           <CardTitle>Set a new password</CardTitle>
-          <CardDescription>Choose a strong password you haven’t used before.</CardDescription>
+          <CardDescription>
+            {firstLogin
+              ? 'Your account was created with a temporary password. Choose your own password to continue.'
+              : 'Choose a strong password you haven’t used before.'}
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={onSubmit} className="space-y-4">

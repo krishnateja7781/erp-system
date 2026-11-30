@@ -8,15 +8,14 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { Badge } from "@/components/ui/badge";
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from "@/components/ui/dialog";
-import { CalendarDays, Clock, Info, Download, Loader2, AlertTriangle, Ticket } from "lucide-react";
+import { CalendarDays, Clock, Download, Loader2, AlertTriangle, Ticket } from "lucide-react";
 import { useToast } from '@/hooks/use-toast';
 import { HallTicketDisplay } from '@/components/student/hallticket-display';
 import type { HallTicketData, ExamStatus, StudentExamScheduleEntry } from '@/actions/exam-actions';
 import { getStudentExamSchedules, getHallTicket } from '@/actions/exam-actions';
 import { getMyStudentProfile } from '@/actions/student-actions';
 import { formatDate } from '@/lib/utils';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import { loadPdfTools, safeCanvasScale } from '@/lib/pdf-export';
 
 export default function StudentExamPage() {
   const [allSchedules, setAllSchedules] = React.useState<StudentExamScheduleEntry[]>([]);
@@ -127,8 +126,9 @@ export default function StudentExamPage() {
     }
     toast({ title: "Info", description: "Generating PDF..." });
     try {
+      const { jsPDF, html2canvas } = await loadPdfTools();
       const canvas = await html2canvas(hallTicketRef.current, {
-        scale: 2,
+        scale: safeCanvasScale(hallTicketRef.current),
         useCORS: true,
         logging: false,
         backgroundColor: '#ffffff'
@@ -234,7 +234,7 @@ export default function StudentExamPage() {
           <DialogHeader className="p-4 sm:p-6 border-b print:hidden">
             <DialogTitle>Hall Ticket</DialogTitle>
             <DialogDescription>
-              {hallTicketData ? `Session: ${hallTicketData.examSessionName}` : `Loading...`}
+              {hallTicketData ? `Session: ${hallTicketData.examSessionName}` : isHallTicketLoading ? `Loading...` : hallTicketError ? `Not issued` : ``}
             </DialogDescription>
           </DialogHeader>
           {isHallTicketLoading ? (

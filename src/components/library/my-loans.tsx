@@ -1,4 +1,5 @@
 'use client';
+import { todayInInstitution } from '@/lib/utils';
 
 import * as React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,7 +17,7 @@ export function MyLoans() {
 
   if (!loans || loans.length === 0) return null;
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInInstitution();
   const open = loans.filter((l) => l.status === 'Issued');
   const fines = loans.reduce((sum, l) => sum + (l.fine || 0), 0);
 

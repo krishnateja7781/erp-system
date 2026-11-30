@@ -106,7 +106,7 @@ export default function AdminStudentsListPage() {
     if (!deleteTarget) return;
     const result = await deleteStudent(deleteTarget.id);
     if (result.success) {
-      toast({ title: 'Student Removed', description: `${deleteTarget.name} has been deleted.` });
+      toast({ title: 'Student Deactivated', description: `${deleteTarget.name} can no longer sign in. Their records are kept.` });
       loadStudents();
     } else {
       toast({ variant: 'destructive', title: 'Error', description: result.error });
@@ -244,7 +244,7 @@ export default function AdminStudentsListPage() {
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem className="gap-2 cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => setDeleteTarget(student)}>
-                              <Trash2 className="h-4 w-4" /> Delete Student
+                              <Trash2 className="h-4 w-4" /> Deactivate Student
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -270,14 +270,14 @@ export default function AdminStudentsListPage() {
       <AlertDialog open={!!deleteTarget} onOpenChange={open => { if (!open) setDeleteTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete student?</AlertDialogTitle>
+            <AlertDialogTitle>Deactivate student?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will permanently delete <strong>{deleteTarget?.name} ({deleteTarget?.collegeId})</strong> and revoke their login access. This cannot be undone.
+              This deactivates <strong>{deleteTarget?.name} ({deleteTarget?.collegeId})</strong>. Their sign-in is blocked; marks, fees, attendance and other records are kept. Set their status back to Active to restore access.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={confirmDelete}>Delete</AlertDialogAction>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={confirmDelete}>Deactivate</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -11,18 +11,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Loader2, Plus, FileText, Calendar, ArrowLeft, CheckCircle2, Clock, Send, Upload, Paperclip, Download, Eye } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { validateFile, uploadSubmissionFile } from '@/lib/upload-submission';
-import {
-  createAssignment,
-  listAssignments,
-  deleteAssignment,
-  submitAssignment,
-  listSubmissions,
-  getMySubmission,
-  getMySubmissionsForClassroom,
-  gradeSubmission,
-  type ClassroomAssignment,
-  type ClassroomSubmission,
-} from '@/actions/classroom-post-actions';
+import { createAssignment, listAssignments, deleteAssignment, submitAssignment, listSubmissions, getMySubmissionsForClassroom, gradeSubmission, type ClassroomAssignment, type ClassroomSubmission } from '@/actions/classroom-post-actions';
 
 interface ClassworkTabProps {
   classroomId: string;
@@ -176,8 +165,9 @@ function SubmitDialog({
     }
     setIsSubmitting(true);
     try {
-      let fileName = existingSubmission?.fileName || null;
-      let fileUrl = existingSubmission?.fileUrl || null;
+      // No new file: send nothing and the server keeps the file already on record.
+      let fileName: string | null = null;
+      let fileUrl: string | null = null;
 
       // Upload new file if selected
       if (file) {
@@ -238,7 +228,7 @@ function SubmitDialog({
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <Button asChild variant="outline" size="sm" className="h-7 gap-1"><a href={`https://docs.google.com/viewer?url=${encodeURIComponent(existingSubmission.fileUrl)}&embedded=true`} target="_blank" rel="noopener noreferrer">
+                <Button asChild variant="outline" size="sm" className="h-7 gap-1"><a href={existingSubmission.fileUrl} target="_blank" rel="noopener noreferrer">
                     <Eye className="h-3 w-3" /> View Document
                   </a></Button>
                 <Button asChild variant="ghost" size="sm" className="h-7 gap-1"><a href={existingSubmission.fileUrl} download={existingSubmission.fileName || 'submission'}>
@@ -400,7 +390,7 @@ function SubmissionsPanel({
                             <span className="truncate">{sub.fileName || 'Submitted file'}</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <Button asChild variant="outline" size="sm" className="h-7 gap-1"><a href={`https://docs.google.com/viewer?url=${encodeURIComponent(sub.fileUrl)}&embedded=true`} target="_blank" rel="noopener noreferrer">
+                            <Button asChild variant="outline" size="sm" className="h-7 gap-1"><a href={sub.fileUrl} target="_blank" rel="noopener noreferrer">
                                 <Eye className="h-3 w-3" /> View Document
                               </a></Button>
                             <Button asChild variant="ghost" size="sm" className="h-7 gap-1"><a href={sub.fileUrl} download={sub.fileName || 'submission'}>

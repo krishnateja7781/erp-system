@@ -21,8 +21,8 @@ const semesters = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
 
 const formSchema = z.object({
     courseName: z.string().min(3, "Course Name is required."),
-    program: z.string({ required_error: "Program is required." }),
-    branch: z.string({ required_error: "Branch is required." }),
+    program: z.string({ error: "Program is required." }),
+    branch: z.string({ error: "Branch is required." }),
     semester: z.coerce.number().min(1, "Semester is required."),
     credits: z.coerce.number().min(1, "Credits are required.").max(5, "Credits must be between 1 and 5."),
 });
@@ -41,7 +41,7 @@ export function CourseDialog({ isOpen, onOpenChange, onCourseSaved, initialData 
     const [isLoading, setIsLoading] = React.useState(false);
     const [currentBranches, setCurrentBranches] = React.useState<string[]>([]);
 
-    const form = useForm<CourseFormValues>({
+    const form = useForm<z.input<typeof formSchema>, unknown, CourseFormValues>({
         resolver: zodResolver(formSchema),
         defaultValues: {
             courseName: '',
@@ -52,7 +52,7 @@ export function CourseDialog({ isOpen, onOpenChange, onCourseSaved, initialData 
         },
     });
 
-    const { watch, setValue, reset, control } = form;
+    const { watch, setValue, control } = form;
     const watchedProgram = watch("program");
 
     React.useEffect(() => {
@@ -129,7 +129,7 @@ export function CourseDialog({ isOpen, onOpenChange, onCourseSaved, initialData 
                             <FormField control={control} name="branch" render={({ field }) => (<FormItem><FormLabel>Branch</FormLabel><Select onValueChange={field.onChange} value={field.value} disabled={isEditMode || !watchedProgram}><FormControl><SelectTrigger><SelectValue placeholder="Select branch..." /></SelectTrigger></FormControl><SelectContent>{currentBranches.map(b => <SelectItem key={b} value={b}>{b}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>)} />
                             <FormField control={control} name="semester" render={({ field }) => (<FormItem><FormLabel>Semester</FormLabel><Select onValueChange={(value) => field.onChange(parseInt(value, 10))} value={field.value?.toString()} disabled={isEditMode}><FormControl><SelectTrigger><SelectValue placeholder="Select semester..." /></SelectTrigger></FormControl><SelectContent>{semesters.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>)} />
                             <FormField control={control} name="courseName" render={({ field }) => (<FormItem className="md:col-span-2"><FormLabel>Course Name</FormLabel><FormControl><Input placeholder="e.g., Introduction to Programming" {...field} value={field.value ?? ''} /></FormControl><FormMessage /></FormItem>)} />
-                            <FormField control={control} name="credits" render={({ field }) => (<FormItem><FormLabel>Credits</FormLabel><FormControl><Input type="number" placeholder="e.g., 3" {...field} value={field.value ?? ''} onChange={e => field.onChange(e.target.value === '' ? undefined : parseInt(e.target.value, 10))} /></FormControl><FormMessage /></FormItem>)} />
+                            <FormField control={control} name="credits" render={({ field }) => (<FormItem><FormLabel>Credits</FormLabel><FormControl><Input type="number" placeholder="e.g., 3" {...field} value={(field.value as number | undefined) ?? ''} onChange={e => field.onChange(e.target.value === '' ? undefined : parseInt(e.target.value, 10))} /></FormControl><FormMessage /></FormItem>)} />
                         </div>
                     </form>
                 </Form>

@@ -7,13 +7,12 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, Ticket, Eye, Download, ArrowLeft, RefreshCw, AlertTriangle } from 'lucide-react';
+import { Eye, Download, ArrowLeft, RefreshCw, AlertTriangle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { getStudentFeeDetails, type Transaction, type FeeRecord } from '@/actions/fee-actions';
 import { InvoiceDisplay, type InvoiceData } from '@/components/student/invoice-display';
 import { formatDate } from '@/lib/utils';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
+import { loadPdfTools, safeCanvasScale } from '@/lib/pdf-export';
 import { useAuthProtection } from '@/hooks/useAuthProtection';
 import { useRouter } from 'next/navigation';
 
@@ -86,7 +85,8 @@ export default function StudentInvoicesPage() {
         }
         toast({ title: "Info", description: "Generating PDF..." });
         try {
-            const canvas = await html2canvas(invoiceRef.current, { scale: 2, backgroundColor: '#ffffff' });
+            const { jsPDF, html2canvas } = await loadPdfTools();
+            const canvas = await html2canvas(invoiceRef.current, { scale: safeCanvasScale(invoiceRef.current), backgroundColor: '#ffffff' });
             const imgData = canvas.toDataURL('image/png');
             const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
             const pdfWidth = pdf.internal.pageSize.getWidth();

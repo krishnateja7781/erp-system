@@ -1,5 +1,6 @@
 
 'use client';
+import { todayInInstitution } from '@/lib/utils';
 
 import * as React from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -205,7 +206,7 @@ export default function AdminAttendanceSummaryPage() {
                 filters.course !== 'all' ? filters.course : '',
                 filters.year !== 'all' ? `year${filters.year}` : '',
                 filters.section !== 'all' ? `sec${filters.section}` : '',
-                new Date().toISOString().slice(0, 10),
+                todayInInstitution(),
             ].filter(Boolean).join('_');
             triggerDownload(`attendance_${parts}.csv`, csvString);
 

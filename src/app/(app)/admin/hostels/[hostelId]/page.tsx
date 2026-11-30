@@ -9,8 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
-import { Building, User, Phone, Mail, Users, Wrench, ArrowLeft, Edit, PlusCircle, Search, BedDouble, DoorOpen, UsersRound, SquarePlus, Check, RotateCw, Loader2, Trash2 } from "lucide-react";
-import Link from 'next/link';
+import { Building, User, Wrench, ArrowLeft, Edit, PlusCircle, Search, BedDouble, DoorOpen, SquarePlus, Check, RotateCw, Loader2, Trash2 } from "lucide-react";
+import Link from '@/components/app-link';
 import * as React from 'react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from "@/components/ui/dialog";
@@ -18,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { getHostelDetails, updateHostelInfo, addHostelRoom, deleteHostelRoom, allocateStudentToRoom, removeStudentFromRoom, updateComplaintStatus, deleteHostel, getUnallocatedStudentsCount, getAllocatableStudents } from '@/actions/hostel-actions';
+import { getHostelDetails, updateHostelInfo, addHostelRoom, deleteHostelRoom, allocateStudentToRoom, removeStudentFromRoom, updateComplaintStatus, deleteHostel, getAllocatableStudents } from '@/actions/hostel-actions';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import type { Student, HostelDetails, Room, Complaint } from '@/lib/types';
 import { useAuthProtection } from '@/hooks/useAuthProtection';
@@ -239,14 +239,14 @@ export default function AdminHostelDetailPage() {
         if (!hostelId) { setError("Invalid Hostel ID."); setIsLoading(false); return; }
         setIsLoading(true); setError(null);
         try {
-            const [data, allocatable, count] = await Promise.all([
+            const [data, allocatable] = await Promise.all([
                 getHostelDetails(hostelId),
                 getAllocatableStudents(hostelId),
-                getUnallocatedStudentsCount(),
             ]);
             if (data) {
                 setHostelData(data);
-                setUnallocatedCount(count);
+                // Matches this hostel's gender, same list the Allocate dialog offers.
+                setUnallocatedCount(allocatable.length);
             }
             else { setError("Hostel not found."); router.push(isEmployee ? '/employee/hostel' : '/admin/hostels'); }
             setAllStudents(allocatable as unknown as Student[]);
@@ -304,10 +304,6 @@ export default function AdminHostelDetailPage() {
         ).sort((a, b) => (a.roomNumber || '').localeCompare(b.roomNumber || '', undefined, { numeric: true }));
     }, [hostelData, roomSearchTerm]);
 
-    const assignedStudentIds = React.useMemo(() => {
-        if (!hostelData?.rooms) return new Set<string>();
-        return new Set(hostelData.rooms.flatMap(r => r.residents?.map(res => res.studentId) || []));
-    }, [hostelData]);
 
     // Already filtered in SQL: hostelers of the right gender with no active bed in ANY hostel.
     const availableStudentsForHostel = allStudents;

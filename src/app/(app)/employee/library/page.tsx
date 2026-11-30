@@ -6,11 +6,11 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from '@/components/ui/button';
-import { Library, Search, Plus, Loader2, BookOpen, MoreHorizontal, Edit, Trash2 } from 'lucide-react';
+import { Library, Search, Plus, Loader2, BookOpen, MoreHorizontal, Trash2, Pencil } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { getBooks, addBook, deleteBook } from '@/actions/library-actions';
+import { getBooks, addBook, updateBook, deleteBook } from '@/actions/library-actions';
 import { useToast } from '@/hooks/use-toast';
 import type { Book } from '@/lib/types';
 import { LoansPanel } from '@/components/library/loans-panel';
@@ -22,11 +22,23 @@ export default function EmployeeLibraryPage() {
   const [search, setSearch] = React.useState('');
   const [isAddOpen, setIsAddOpen] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  /** The book being edited, or null when adding a new one. */
+  const [editingId, setEditingId] = React.useState<string | null>(null);
   const { toast } = useToast();
 
-  const [formData, setFormData] = React.useState({
-    title: '', author: '', isbn: '', category: '', publisher: '', published_year: '', total_copies: '1', source: 'physical'
-  });
+  const emptyForm = { title: '', author: '', isbn: '', category: '', publisher: '', published_year: '', total_copies: '1', source: 'physical' };
+  const [formData, setFormData] = React.useState(emptyForm);
+
+  const openAdd = () => { setEditingId(null); setFormData(emptyForm); setIsAddOpen(true); };
+  const openEdit = (book: Book) => {
+    setEditingId(book.id);
+    setFormData({
+      title: book.title || '', author: book.author || '', isbn: book.isbn || '', category: book.category || '',
+      publisher: book.publisher || '', published_year: book.published_year ? String(book.published_year) : '',
+      total_copies: String(book.total_copies ?? 1), source: book.source || 'physical',
+    });
+    setIsAddOpen(true);
+  };
 
   const loadBooks = React.useCallback(async () => {
     setIsLoading(true);
@@ -53,7 +65,7 @@ export default function EmployeeLibraryPage() {
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      const res = await addBook({
+      const payload = {
         title: formData.title,
         author: formData.author,
         isbn: formData.isbn,
@@ -62,11 +74,14 @@ export default function EmployeeLibraryPage() {
         published_year: parseInt(formData.published_year) || undefined,
         total_copies: parseInt(formData.total_copies) || 1,
         source: formData.source as any
-      });
+      };
+      // Changing total copies on an existing book keeps the copies on loan (handled in SQL).
+      const res = editingId ? await updateBook(editingId, payload) : await addBook(payload);
       if (res.success) {
         toast({ title: 'Success', description: res.message });
         setIsAddOpen(false);
-        setFormData({ title: '', author: '', isbn: '', category: '', publisher: '', published_year: '', total_copies: '1', source: 'physical' });
+        setEditingId(null);
+        setFormData(emptyForm);
         loadBooks();
       } else {
         toast({ variant: 'destructive', title: 'Error', description: res.error });
@@ -109,7 +124,7 @@ export default function EmployeeLibraryPage() {
               <CardTitle className="text-xl text-cyan-700 dark:text-cyan-500">Inventory Catalog</CardTitle>
               <CardDescription>Search and filter registered institution texts</CardDescription>
             </div>
-            <Button onClick={() => setIsAddOpen(true)} className="bg-cyan-600 hover:bg-cyan-700 text-white shadow-md">
+            <Button onClick={openAdd} className="bg-cyan-600 hover:bg-cyan-700 text-white shadow-md">
               <Plus className="mr-2 h-4 w-4" /> Add New Book
             </Button>
           </div>
@@ -180,6 +195,9 @@ export default function EmployeeLibraryPage() {
                             <Button variant="ghost" className="h-8 w-8 p-0"><MoreHorizontal className="h-4 w-4" /></Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
+                            <DropdownMenuItem className="cursor-pointer" onClick={() => openEdit(book)}>
+                              <Pencil className="mr-2 h-4 w-4" /> Edit Details
+                            </DropdownMenuItem>
                             <DropdownMenuItem className="text-destructive cursor-pointer" onClick={() => handleDelete(book.id, book.title)}>
                               <Trash2 className="mr-2 h-4 w-4" /> Delete Volume
                             </DropdownMenuItem>
@@ -198,8 +216,8 @@ export default function EmployeeLibraryPage() {
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
           <DialogContent className="sm:max-w-[550px]">
              <DialogHeader>
-                 <DialogTitle>Add New Book</DialogTitle>
-                 <DialogDescription>Register a new volume into the institutional library.</DialogDescription>
+                 <DialogTitle>{editingId ? 'Edit Book' : 'Add New Book'}</DialogTitle>
+                 <DialogDescription>{editingId ? 'Update this volume. Copies currently on loan are kept when you change the total.' : 'Register a new volume into the institutional library.'}</DialogDescription>
              </DialogHeader>
              <form onSubmit={handleAddSubmit} className="space-y-4 py-4" id="add-book-form">
                  <div className="grid grid-cols-2 gap-4">

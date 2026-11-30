@@ -64,7 +64,6 @@ select pg_temp.check(hall_ticket_number('ENG24CS00042', 'SEE (semester end exami
 select pg_temp.check((select bool_and(receipt_no ~ '^RCP\d{11}$') and count(*) = count(distinct receipt_no) from fee_payments), 'every payment has a unique receipt number');
 select pg_temp.check((select bool_and(ticket_no ~ '^HCT\d{10}$') from hostel_complaints), 'complaint ticket numbers');
 select pg_temp.check((select bool_and(issue_no ~ '^LIB\d{10}$') from book_issues), 'library issue numbers');
-select pg_temp.check((select bool_and(application_no ~ '^APP\d{10}$') from placement_applications), 'application numbers');
 select pg_temp.check((select bool_and(allotment_no ~ '^HAL\d{10}$') from hostel_allocations), 'hostel allotment numbers');
 select pg_temp.check((select hall_ticket_no = 'HT' || to_char(current_date, 'YY') || 'SEE' || 'MECH001' from get_student_exam_eligibility('2a000000-0000-0000-0000-000000000001', 'SEE')), 'eligibility returns the hall ticket number');
 

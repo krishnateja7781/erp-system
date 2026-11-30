@@ -12,7 +12,7 @@ import { Loader2, ArrowUpCircle, CheckCircle, AlertTriangle } from "lucide-react
 import { useToast } from "@/hooks/use-toast";
 import { getEligibleStudentsForPromotion, promoteStudentsBatch } from '@/actions/promotion-actions';
 
-// Add a mock Checkbox if true components/ui/checkbox is missing
+// Lightweight accessible checkbox (role="checkbox"); the UI kit has no checkbox component.
 const Checkbox = React.forwardRef<HTMLButtonElement, any>(({ checked, onCheckedChange, disabled, ...props }, ref) => (
   <button 
     type="button" 

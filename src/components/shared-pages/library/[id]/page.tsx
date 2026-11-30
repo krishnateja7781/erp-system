@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { BookOpen, ExternalLink } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/app-link';
 import Image from 'next/image';
 import { BackButton } from '@/components/shared/back-button';
 

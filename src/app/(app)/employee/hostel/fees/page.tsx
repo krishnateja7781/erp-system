@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,9 +9,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Search, IndianRupee, CreditCard, Filter, Loader2, CheckCircle2, History } from "lucide-react";
+import { Search, IndianRupee, Filter, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { getHostelFees, processHostelPayment } from './actions';
+import { randomId } from '@/lib/utils';
 
 export default function HostelFeesPage() {
     const [students, setStudents] = React.useState<any[]>([]);
@@ -25,6 +26,10 @@ export default function HostelFeesPage() {
     const [paymentAmount, setPaymentAmount] = React.useState('');
     const [paymentMethod, setPaymentMethod] = React.useState('Bank Transfer');
     const [isProcessing, setIsProcessing] = React.useState(false);
+    // Idempotency key for the payment in the dialog: a retry after a timeout reuses it,
+    // so the payment is never recorded twice. A new student / new payment gets a new key.
+    const paymentKeyRef = React.useRef(randomId());
+    React.useEffect(() => { paymentKeyRef.current = randomId(); }, [selectedStudent]);
 
     const { toast } = useToast();
 
@@ -54,23 +59,27 @@ export default function HostelFeesPage() {
             return;
         }
         
+        if (isProcessing) return;
         setIsProcessing(true);
-        const result = await processHostelPayment({
-            studentId: selectedStudent.id,
-            amount: Number(paymentAmount),
-            method: paymentMethod,
-            academicTermId: selectedStudent.academicTermId, 
-            feeId: selectedStudent.feeId
-        });
-        
-        setIsProcessing(false);
-        
-        if (result.success) {
-            toast({ title: "Success", description: result.message });
-            setIsPaymentDialogOpen(false);
-            loadData();
-        } else {
-            toast({ variant: "destructive", title: "Payment Failed", description: result.error });
+        try {
+            const result = await processHostelPayment({
+                studentId: selectedStudent.id,
+                amount: Number(paymentAmount),
+                method: paymentMethod,
+                idempotencyKey: paymentKeyRef.current,
+            });
+            if (result.success) {
+                toast({ title: "Success", description: result.message });
+                paymentKeyRef.current = randomId();
+                setIsPaymentDialogOpen(false);
+                loadData();
+            } else {
+                toast({ variant: "destructive", title: "Payment Failed", description: result.error });
+            }
+        } catch {
+            toast({ variant: "destructive", title: "Network error", description: "The payment may not have been saved. Check the list before retrying; a retry will not record it twice." });
+        } finally {
+            setIsProcessing(false);
         }
     };
 
@@ -183,8 +192,8 @@ export default function HostelFeesPage() {
                                                 <div className="text-xs text-muted-foreground">{student.collegeId}</div>
                                             </TableCell>
                                             <TableCell>
-                                                <div className="text-sm">{student.hostelName || 'Unknown'}</div>
-                                                <div className="text-xs text-muted-foreground">{student.roomNumber ? `Room ${student.roomNumber}` : 'Unallocated'}</div>
+                                                <div className="text-sm">{student.hostelName || 'Not allocated'}</div>
+                                                <div className="text-xs text-muted-foreground">{student.roomNumber ? `Room ${student.roomNumber}` : ''}</div>
                                             </TableCell>
                                             <TableCell className="text-right font-medium">₹{student.total.toLocaleString()}</TableCell>
                                             <TableCell className="text-right text-green-600 dark:text-green-400">₹{student.paid.toLocaleString()}</TableCell>

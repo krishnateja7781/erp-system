@@ -28,8 +28,8 @@ declare
 begin
   foreach t in array array[
     'profiles', 'students', 'teachers', 'employees', 'courses', 'classrooms', 'classes',
-    'attendance', 'marks', 'exams', 'exam_marks', 'fees', 'hostels', 'hostel_complaints',
-    'hostel_menu', 'books', 'placement_opportunities', 'placement_applications', 'classroom_submissions', 'exam_sessions', 'resumes', 'backlogs'
+    'attendance', 'marks', 'exams', 'fees', 'hostels', 'hostel_complaints',
+    'hostel_menu', 'books', 'classroom_submissions', 'exam_sessions', 'resumes', 'backlogs'
   ] loop
     execute format('drop trigger if exists set_updated_at on public.%I', t);
     execute format('create trigger set_updated_at before update on public.%I
@@ -100,12 +100,15 @@ as $$
 declare
   v_role text;
   v_type text;
+  v_name text;
 begin
-  select role into v_role from public.profiles where id = p_user_id;
+  select role, full_name into v_role, v_name from public.profiles where id = p_user_id;
   select employee_type into v_type from public.employees where profile_id = p_user_id;
+  -- role / department / name travel inside the JWT, so the app resolves the caller
+  -- by verifying the token locally (getClaims) instead of querying on every request.
   update auth.users
      set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb)
-                             || jsonb_build_object('role', v_role, 'employee_type', v_type)
+                             || jsonb_build_object('role', v_role, 'employee_type', v_type, 'full_name', v_name)
    where id = p_user_id;
 end;
 $$;
@@ -123,7 +126,7 @@ begin
 end;
 $$;
 drop trigger if exists profiles_sync_claims on public.profiles;
-create trigger profiles_sync_claims after insert or update of role on public.profiles
+create trigger profiles_sync_claims after insert or update of role, full_name on public.profiles
   for each row execute function public.tg_sync_auth_claims();
 drop trigger if exists employees_sync_claims on public.employees;
 create trigger employees_sync_claims after insert or update of employee_type on public.employees
@@ -643,61 +646,6 @@ create trigger book_issue_notify_ret after update of status on public.book_issue
   execute function public.tg_book_issue_notify();
 
 -- ---------------------------------------------------------------------------
--- Placements
--- ---------------------------------------------------------------------------
-
-create or replace function public.tg_opportunity_notify()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if new.status = 'Open' then
-    insert into public.notifications (user_id, title, message, type, link)
-    select s.profile_id,
-           format('New %s: %s', new.type, new.company_name),
-           format('%s at %s%s. Apply before %s.', new.role_title, new.company_name,
-                  case when new.eligibility_cgpa > 0 then format(' (min CGPA %s)', new.eligibility_cgpa) else '' end,
-                  coalesce(to_char(new.deadline, 'DD Mon YYYY'), 'the deadline')),
-           'event', '/student/opportunities'
-    from public.students s
-    join public.profiles p on p.id = s.profile_id and p.notification_enabled
-    where s.status = 'Active';
-  end if;
-  return null;
-end;
-$$;
-drop trigger if exists opportunity_notify on public.placement_opportunities;
-create trigger opportunity_notify after insert on public.placement_opportunities
-  for each row execute function public.tg_opportunity_notify();
-
-create or replace function public.tg_application_status_notify()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if new.status is distinct from old.status then
-    insert into public.notifications (user_id, title, message, type, link)
-    select s.profile_id, format('Application update: %s', o.company_name),
-           format('Your application for %s is now "%s".', o.role_title, new.status),
-           case when new.status in ('Offer Extended', 'Shortlisted') then 'event' else 'info' end,
-           '/student/applications'
-    from public.students s
-    join public.profiles p on p.id = s.profile_id and p.notification_enabled
-    join public.placement_opportunities o on o.id = new.opportunity_id
-    where s.id = new.student_id;
-  end if;
-  return null;
-end;
-$$;
-drop trigger if exists application_status_notify on public.placement_applications;
-create trigger application_status_notify after update of status on public.placement_applications
-  for each row execute function public.tg_application_status_notify();
-
--- ---------------------------------------------------------------------------
 -- Classroom: owner membership, member counter, classwork notifications
 -- ---------------------------------------------------------------------------
 
@@ -955,9 +903,6 @@ create trigger assign_ticket_no before insert on public.hostel_complaints
 drop trigger if exists assign_issue_no on public.book_issues;
 create trigger assign_issue_no before insert on public.book_issues
   for each row execute function public.tg_assign_reference('issue_no', 'LIB', 'issue_no_seq', '6');
-drop trigger if exists assign_application_no on public.placement_applications;
-create trigger assign_application_no before insert on public.placement_applications
-  for each row execute function public.tg_assign_reference('application_no', 'APP', 'application_no_seq', '6');
 drop trigger if exists assign_attempt_no on public.backlog_attempts;
 create trigger assign_attempt_no before insert on public.backlog_attempts
   for each row execute function public.tg_assign_reference('attempt_no', 'SUP', 'backlog_attempt_no_seq', '6');

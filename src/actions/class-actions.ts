@@ -4,6 +4,7 @@ import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
 import { fetchAllRows, resolveCourseId } from '@/lib/db';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
 
 const CLASS_ADMINS = ['emp:exam_marks_management'] as const;
 
@@ -36,6 +37,8 @@ export async function createClass(payload: ClassPayload): Promise<ActionResult> 
 
   const { program, branch, year, semester, courseId, section, teacherId } = payload;
   if (!program || !branch || !semester || !courseId || !section) return { success: false, error: 'Program, branch, semester, section and course are required.' };
+  if (!/^[A-Za-z]{1,2}$/.test(String(section).trim())) return { success: false, error: 'Section must be a letter (A, B, …).' };
+  if (!Number.isInteger(Number(semester)) || Number(semester) < 1 || Number(semester) > 12) return { success: false, error: 'Semester must be between 1 and 12.' };
 
   try {
     const admin = await createServiceRoleClient();
@@ -45,7 +48,7 @@ export async function createClass(payload: ClassPayload): Promise<ActionResult> 
 
     // The current academic term (created by the schema seed; `ensure_current_term` creates one if missing).
     const { data: termId, error: termErr } = await admin.rpc('ensure_current_term');
-    if (termErr) return { success: false, error: `Academic term unavailable: ${termErr.message}` };
+    if (termErr) return { success: false, error: publicError(termErr, 'The current academic term is unavailable.') };
 
     const { error } = await admin.from('classes').insert({
       course_id: targetCourseId,
@@ -61,11 +64,11 @@ export async function createClass(payload: ClassPayload): Promise<ActionResult> 
 
     if (error) {
       if (error.code === '23505') return { success: false, error: `A class for course ${courseId}, section ${section} already exists.` };
-      return { success: false, error: error.message };
+      return { success: false, error: publicError(error) };
     }
     return { success: true, message: `Successfully created class for Section ${section}.` };
   } catch (error: any) {
-    return { success: false, error: error.message || 'An unexpected error occurred while creating the class.' };
+    return { success: false, error: publicError(error, 'An unexpected error occurred while creating the class.') };
   }
 }
 
@@ -121,7 +124,7 @@ export async function linkClassroomToClass(classId: string, classroomId: string)
   if (!isUuid(classId) || !isUuid(classroomId)) return { success: false, error: 'Class ID and Classroom ID are required.' };
   const admin = await createServiceRoleClient();
   const { error } = await admin.from('classes').update({ classroom_id: classroomId }).eq('id', classId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Classroom linked successfully.' };
 }
 
@@ -131,7 +134,7 @@ export async function unlinkClassroomFromClass(classId: string): Promise<ActionR
   if (!isUuid(classId)) return { success: false, error: 'Class ID is required.' };
   const admin = await createServiceRoleClient();
   const { error } = await admin.from('classes').update({ classroom_id: null }).eq('id', classId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Classroom unlinked successfully.' };
 }
 
@@ -143,7 +146,7 @@ export async function updateTeacherForClass(classId: string, teacherId: string):
   const teacherPk = await resolveTeacherPk(admin, teacherId);
   if (!teacherPk) return { success: false, error: 'Teacher not found.' };
   const { error } = await admin.from('classes').update({ teacher_id: teacherPk }).eq('id', classId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Teacher successfully assigned to class.' };
 }
 
@@ -155,7 +158,7 @@ export async function deleteClass(classId: string): Promise<ActionResult> {
   const { error } = await admin.from('classes').delete().eq('id', classId);
   if (error) {
     if (error.code === '23503') return { success: false, error: 'This class has attendance or marks recorded and cannot be deleted.' };
-    return { success: false, error: error.message };
+    return { success: false, error: publicError(error) };
   }
   return { success: true, message: 'Class deleted successfully.' };
 }

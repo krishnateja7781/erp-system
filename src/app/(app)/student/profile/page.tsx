@@ -5,8 +5,8 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Mail, Phone, Home, Calendar, BedDouble, BookOpen, GraduationCap, Loader2, FileText, AlertTriangle } from "lucide-react";
-import Link from 'next/link';
+import { Mail, Phone, Home, Calendar, BedDouble, BookOpen, GraduationCap, FileText, AlertTriangle } from "lucide-react";
+import Link from '@/components/app-link';
 import * as React from 'react';
 import { getStudentProfileDetails } from "@/actions/dashboard-actions";
 import type { FullStudentData } from '@/lib/types';

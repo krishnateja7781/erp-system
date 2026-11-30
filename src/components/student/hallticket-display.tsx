@@ -6,7 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { HallTicketData, HallTicketExam } from '@/lib/types';
 import { Badge } from '../ui/badge';
-import { getInitials, formatDate } from '@/lib/utils';
+import { getInitials, formatDate, todayInInstitution } from '@/lib/utils';
 
 interface HallTicketDisplayProps {
   hallTicketData: HallTicketData | null; // Allow null for initial state or errors
@@ -23,7 +23,7 @@ export const HallTicketDisplay = React.forwardRef<HTMLDivElement, HallTicketDisp
       <div ref={ref} className="p-6 border rounded-lg bg-card text-card-foreground shadow-lg font-sans max-w-3xl mx-auto print:shadow-none print:border-none print:p-0">
         {/* Header: College Name, Hall Ticket Title */}
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-primary print:text-2xl">EduSphere Institute of Technology</h1>
+          <h1 className="text-3xl font-bold text-primary print:text-2xl">SSN Student Hub</h1>
           <h2 className="text-2xl font-semibold mt-1 print:text-xl">{hallTicketData.examSessionName || "Examination Hall Ticket"}</h2>
           <p className="text-xl print:text-lg">HALL TICKET</p>
         </div>
@@ -40,7 +40,7 @@ export const HallTicketDisplay = React.forwardRef<HTMLDivElement, HallTicketDisp
           </div>
           <div className="flex justify-center items-start print:justify-end">
             <Avatar className="h-32 w-32 border-2 border-primary print:h-24 print:w-24">
-              <AvatarImage src={hallTicketData.studentPhotoUrl} alt={hallTicketData.studentName || 'Student Photo'} data-ai-hint="student photo" />
+              <AvatarImage src={hallTicketData.studentPhotoUrl} alt={hallTicketData.studentName || 'Student Photo'} />
               <AvatarFallback className="text-4xl print:text-2xl">{getInitials(hallTicketData.studentName)}</AvatarFallback>
             </Avatar>
           </div>
@@ -104,7 +104,7 @@ export const HallTicketDisplay = React.forwardRef<HTMLDivElement, HallTicketDisp
         </div>
         
         <p className="text-center text-xs text-muted-foreground mt-6 print:mt-4">
-          Generated on: {formatDate(hallTicketData.generatedDate || new Date().toISOString().split('T')[0])}
+          Generated on: {formatDate(hallTicketData.generatedDate || todayInInstitution())}
         </p>
       </div>
     );

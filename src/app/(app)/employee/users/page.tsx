@@ -60,13 +60,13 @@ export default function EmployeeManageStaffPage() {
 
   const handleDeleteStudent = async (id: string, name: string) => {
     const result = await deleteStudent(id);
-    if (result.success) { toast({ title: 'Student Removed', description: `${name}'s account has been deleted.` }); loadData(); }
+    if (result.success) { toast({ title: 'Student Deactivated', description: `${name} can no longer sign in. Their records are kept.` }); loadData(); }
     else toast({ variant: 'destructive', title: 'Error', description: result.error });
   };
 
   const handleDeleteTeacher = async (id: string, name: string) => {
     const result = await deleteTeacher(id);
-    if (result.success) { toast({ title: 'Teacher Removed', description: `${name}'s account has been deleted.` }); loadData(); }
+    if (result.success) { toast({ title: 'Teacher Deactivated', description: `${name} can no longer sign in. Their records are kept.` }); loadData(); }
     else toast({ variant: 'destructive', title: 'Error', description: result.error });
   };
 
@@ -181,7 +181,7 @@ export default function EmployeeManageStaffPage() {
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem className="gap-2 cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => setDeleteStudentTarget(s)}>
-                                  <Trash2 className="h-4 w-4" /> Delete Student
+                                  <Trash2 className="h-4 w-4" /> Deactivate Student
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
@@ -270,7 +270,7 @@ export default function EmployeeManageStaffPage() {
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem className="gap-2 cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10" onClick={() => setDeleteTeacherTarget(t)}>
-                                  <Trash2 className="h-4 w-4" /> Delete Teacher
+                                  <Trash2 className="h-4 w-4" /> Deactivate Teacher
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
@@ -296,8 +296,8 @@ export default function EmployeeManageStaffPage() {
       <AlertDialog open={!!deleteStudentTarget} onOpenChange={open => { if (!open) setDeleteStudentTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete student?</AlertDialogTitle>
-            <AlertDialogDescription>This will permanently delete <strong>{deleteStudentTarget?.name} ({deleteStudentTarget?.collegeId})</strong> and revoke their access.</AlertDialogDescription>
+            <AlertDialogTitle>Deactivate student?</AlertDialogTitle>
+            <AlertDialogDescription>This deactivates <strong>{deleteStudentTarget?.name} ({deleteStudentTarget?.collegeId})</strong>. Their sign-in is blocked; marks, fees, attendance and other records are kept. Set their status back to Active to restore access.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -310,8 +310,8 @@ export default function EmployeeManageStaffPage() {
       <AlertDialog open={!!deleteTeacherTarget} onOpenChange={open => { if (!open) setDeleteTeacherTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete teacher?</AlertDialogTitle>
-            <AlertDialogDescription>This will permanently delete <strong>{deleteTeacherTarget?.name} ({deleteTeacherTarget?.staffId})</strong> and revoke their access.</AlertDialogDescription>
+            <AlertDialogTitle>Deactivate teacher?</AlertDialogTitle>
+            <AlertDialogDescription>This deactivates <strong>{deleteTeacherTarget?.name} ({deleteTeacherTarget?.staffId})</strong>. Their sign-in is blocked; marks, fees, attendance and other records are kept. Set their status back to Active to restore access.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

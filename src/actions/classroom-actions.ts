@@ -6,6 +6,7 @@ import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
 import { canAccessClassroom } from '@/lib/classroom-access';
 import { chunk } from '@/lib/db';
 import type { Classroom, ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
 
 const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no ambiguous 0/O/1/I
 
@@ -58,7 +59,7 @@ export async function createClassroom(payload: CreateClassroomPayload): Promise<
       // The owner membership row is added by the `classrooms_add_owner` trigger.
       return { success: true, message: 'Classroom created successfully.', classroomId: data.id };
     }
-    if (error.code !== '23505') return { success: false, error: error.message };
+    if (error.code !== '23505') return { success: false, error: publicError(error) };
   }
   return { success: false, error: 'Could not generate a unique invite code. Please retry.' };
 }
@@ -72,7 +73,7 @@ export async function joinClassroom(payload: { inviteCode: string; studentUid?: 
 
   const admin = await createServiceRoleClient();
   const { data, error } = await admin.rpc('join_classroom', { p_invite_code: code, p_user_id: auth.caller.userId });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   if (!data?.success) return { success: false, error: data?.error || 'Invalid invite code.' };
   return {
     success: true,
@@ -113,7 +114,7 @@ export async function deleteClassroom(classroomId: string, _userId?: string): Pr
     return { success: false, error: 'You are not authorized to delete this classroom.' };
   }
   const { error } = await admin.from('classrooms').delete().eq('id', classroomId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: `Classroom "${room.name}" has been deleted.` };
 }
 

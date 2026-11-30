@@ -2,92 +2,13 @@
 
 import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, requireStudentAccess, assertClassAccess, isUuid } from '@/lib/auth-guard';
-import { chunk, fetchAllRows, resolveCourseId } from '@/lib/db';
+import { chunk, fetchAllRows } from '@/lib/db';
 import { MARK_LIMITS, computeTotal, gradeForTotal, calculateCGPA } from '@/lib/grading';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
+import { CLASS_ROW_SELECT, rosterQuery, mapRoster, loadClassRow, assertClassRowAccess, type RosterStudent } from '@/lib/class-sheets';
 
 const MARKS_STAFF = ['teacher', 'emp:exam_marks_management'] as const;
-
-// ── Exam-level marks (exam_marks table) ───────────────────────────────────────
-
-export interface AdminMarksRecord {
-  id: string;
-  studentId: string;
-  studentName: string;
-  collegeId?: string;
-  marks?: string | number;
-  status?: string;
-  program?: string;
-  branch?: string;
-  year?: number | string;
-  semester?: number;
-  courseCode?: string;
-  courseName?: string;
-  internals?: number | null;
-  externals?: number | null;
-  total?: number | null;
-  grade?: string | null;
-}
-
-export async function getMarksRecords(
-  program?: string, branch?: string, semester?: number, section?: string, courseId?: string, examType?: string,
-): Promise<{ success: boolean; data?: AdminMarksRecord[]; error?: string }> {
-  try {
-    await requireRole(...MARKS_STAFF);
-    if (!program || !branch || !semester || !section || !courseId || !examType) return { success: true, data: [] };
-    const admin = await createServiceRoleClient();
-    const dbCourseId = await resolveCourseId(admin, courseId);
-    if (!dbCourseId) return { success: false, error: 'Course not found.' };
-
-    const [students, { data: exam }, { data: course }] = await Promise.all([
-      fetchAllRows(() =>
-        admin
-          .from('students')
-          .select('id, college_id, program, branch, current_year, current_semester, profiles(full_name)')
-          .eq('program', program)
-          .eq('branch', branch)
-          .eq('current_semester', semester)
-          .eq('section', section)
-          .order('college_id'),
-      ),
-      admin.from('exams').select('id').eq('course_id', dbCourseId).eq('exam_type', examType).limit(1).maybeSingle(),
-      admin.from('courses').select('code, name').eq('id', dbCourseId).maybeSingle(),
-    ]);
-
-    const existing = new Map<string, any>();
-    if (exam) {
-      const marks = await fetchAllRows(() => admin.from('exam_marks').select('id, student_id, marks_obtained, status').eq('exam_id', exam.id));
-      marks.forEach((m: any) => existing.set(m.student_id, m));
-    }
-
-    return {
-      success: true,
-      data: students.map((s: any) => {
-        const m = existing.get(s.id);
-        return {
-          id: m ? m.id : `temp-${s.id}`,
-          studentId: s.id,
-          studentName: s.profiles?.full_name || 'Unknown',
-          collegeId: s.college_id,
-          marks: m?.marks_obtained ?? '',
-          status: m?.status || 'Present',
-          program: s.program,
-          branch: s.branch,
-          year: s.current_year,
-          semester: s.current_semester,
-          courseCode: course?.code || courseId,
-          courseName: course?.name || '',
-          internals: null,
-          externals: m?.marks_obtained ?? null,
-          total: m?.marks_obtained ?? null,
-          grade: null,
-        };
-      }),
-    };
-  } catch (e: any) {
-    return { success: false, error: e.message };
-  }
-}
 
 // ── Class marks (IA-1 / IA-2 / Others / SEE) ─────────────────────────────────
 
@@ -104,40 +25,10 @@ export interface MarksRecord {
   grade: string | null;
 }
 
-export async function getClassIdForSection(program: string, branch: string, semester: number, section: string, courseId: string): Promise<string | null> {
-  await requireRole(...MARKS_STAFF);
-  const admin = await createServiceRoleClient();
-  const queryCourseId = await resolveCourseId(admin, courseId);
-  if (!queryCourseId) return null;
-  const { data } = await admin
-    .from('classes')
-    .select('id')
-    .eq('program', program)
-    .eq('branch', branch)
-    .eq('semester', semester)
-    .eq('section', section)
-    .eq('course_id', queryCourseId)
-    .limit(1)
-    .maybeSingle();
-  return data?.id || null;
-}
+const MARKS_SELECT = 'id, student_id, class_id, ia1, ia2, other, see, total, grade, students(college_id, profiles(full_name))';
 
-export async function getMarksForSection(program: string, branch: string, semester: number, section: string, courseId: string) {
-  const classId = await getClassIdForSection(program, branch, semester, section, courseId);
-  return classId ? getMarksForClass(classId) : [];
-}
-
-export async function getMarksForClass(classId: string): Promise<MarksRecord[]> {
-  const caller = await requireRole(...MARKS_STAFF);
-  await assertClassAccess(caller, classId);
-  const admin = await createServiceRoleClient();
-  const data = await fetchAllRows(() =>
-    admin
-      .from('marks')
-      .select('id, student_id, class_id, ia1, ia2, other, see, total, grade, students(college_id, profiles(full_name))')
-      .eq('class_id', classId),
-  );
-  return data.map((m: any) => ({
+function mapMarks(rows: any[]): MarksRecord[] {
+  return rows.map((m: any) => ({
     recordId: m.id,
     studentId: m.student_id,
     studentName: m.students?.profiles?.full_name || 'Unknown',
@@ -149,6 +40,44 @@ export async function getMarksForClass(classId: string): Promise<MarksRecord[]> 
     total: m.total ?? null,
     grade: m.grade ?? null,
   }));
+}
+
+export interface MarksSheet { classId: string | null; students: RosterStudent[]; marks: MarksRecord[] }
+
+/**
+ * Everything the marks screen needs in one call: find the class (by id, or by
+ * section + course code / id), check access in memory, then load the roster and
+ * existing marks together. 2-3 database round trips instead of 6-7 across three calls.
+ */
+export async function getMarksSheet(
+  target: { classId: string } | { program: string; branch: string; semester: number; section: string; courseId: string },
+): Promise<MarksSheet> {
+  const caller = await requireRole(...MARKS_STAFF);
+  const admin = await createServiceRoleClient();
+  let cls: any = null;
+  if ('classId' in target) {
+    cls = await loadClassRow(admin, target.classId);
+  } else {
+    const { program, branch, semester, section, courseId } = target;
+    if (!program || !branch || !semester || !section || !courseId) return { classId: null, students: [], marks: [] };
+    let q = admin
+      .from('classes')
+      .select(`${CLASS_ROW_SELECT}, courses!inner(code)`)
+      .eq('program', program)
+      .eq('branch', branch)
+      .eq('semester', semester)
+      .eq('section', section.trim().toUpperCase());
+    q = isUuid(courseId) ? q.eq('course_id', courseId) : q.eq('courses.code', courseId);
+    ({ data: cls } = await q.limit(1).maybeSingle());
+  }
+  if (!cls) return { classId: null, students: [], marks: [] };
+  assertClassRowAccess(caller, cls);
+
+  const [{ data: roster }, marks] = await Promise.all([
+    rosterQuery(admin, cls),
+    fetchAllRows(() => admin.from('marks').select(MARKS_SELECT).eq('class_id', cls.id)),
+  ]);
+  return { classId: cls.id, students: mapRoster(roster), marks: mapMarks(marks) };
 }
 
 function validMark(v: unknown, max: number): number | null {
@@ -190,7 +119,7 @@ export async function saveMarksBatch(records: MarksRecord[]): Promise<ActionResu
     const admin = await createServiceRoleClient();
     for (const part of chunk(rows, 1000)) {
       const { error } = await admin.from('marks').upsert(part, { onConflict: 'student_id,class_id' });
-      if (error) return { success: false, error: error.message };
+      if (error) return { success: false, error: publicError(error) };
     }
     return { success: true, message: `Saved marks for ${records.length} students.` };
   } catch (e: any) {
@@ -207,7 +136,7 @@ export async function calculateFinalMarks(classId: string, studentIds: string[])
     const rows: any[] = [];
     for (const part of chunk(studentIds.filter(isUuid), 300)) {
       const { data, error } = await admin.from('marks').select('student_id, ia1, ia2, other, see').eq('class_id', classId).in('student_id', part);
-      if (error) return { success: false, error: error.message };
+      if (error) return { success: false, error: publicError(error) };
       rows.push(...(data || []));
     }
     return {

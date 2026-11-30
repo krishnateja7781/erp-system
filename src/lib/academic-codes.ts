@@ -127,8 +127,6 @@ export function yearCode(value?: string | number | null): string {
   return (m ? m[1] : String(new Date().getFullYear())).slice(2);
 }
 
-export const USER_ID_PATTERN = /^[A-Z]{3}\d{2}[A-Z]{2}\d{5}$/;
-
 /** Preview only — the database assigns the real serial. */
 export function previewStudentId(program?: string | null, branch?: string | null, joinYear?: string | number | null): string {
   return `${programCode(program)}${yearCode(joinYear)}${branchCode(program, branch)}00001`;

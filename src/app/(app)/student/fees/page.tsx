@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Loader2, Ticket, ArrowLeft, RefreshCw, AlertTriangle, IndianRupee } from 'lucide-react';
+import { Ticket, RefreshCw, AlertTriangle, IndianRupee } from 'lucide-react';
 import { getStudentFeeDetails, type FeeRecord, type Transaction } from '@/actions/fee-actions';
 import { useRouter } from 'next/navigation';
 import { formatDate } from '@/lib/utils';
@@ -54,6 +54,7 @@ export default function StudentFeesPage() {
             case 'Success': return <Badge className="bg-green-600">Success</Badge>;
             case 'Pending Confirmation': return <Badge className="bg-yellow-500 text-black">Pending</Badge>;
             case 'Failed': return <Badge variant="destructive">Failed</Badge>;
+            default: return <Badge variant="outline">{status || 'Unknown'}</Badge>;
         }
     };
 

@@ -2,20 +2,13 @@
 
 import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, assertClassAccess, isUuid } from '@/lib/auth-guard';
-import { chunk, fetchAllRows, resolveCourseId } from '@/lib/db';
+import { chunk, fetchAllRows } from '@/lib/db';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
+import { logAccess } from '@/lib/access-log';
+import { todayInInstitution, PERIOD_SLOTS } from '@/lib/utils';
 
 const ATTENDANCE_ADMINS = ['emp:exam_marks_management', 'emp:student_staff_management'] as const;
-
-export interface StudentAttendanceRow {
-  studentId: string;
-  studentName: string;
-  collegeId: string;
-  totalClasses: number;
-  presentClasses: number;
-  absentClasses: number;
-  percentage: number;
-}
 
 interface RollupNode {
   totalClasses: number;
@@ -60,48 +53,13 @@ export interface UploadAttendanceCsvOptions {
 
 const pct = (present: number, total: number) => (total > 0 ? Math.round((present / total) * 100) : 0);
 
-/** Per-student attendance for a section (optionally one course / date range), aggregated in SQL. */
-export async function getStudentAttendanceRecords(
-  program?: string, branch?: string, semester?: number, section?: string, courseId?: string, startDate?: string, endDate?: string,
-): Promise<StudentAttendanceRow[]> {
-  await requireRole('teacher', ...ATTENDANCE_ADMINS);
-  if (!program || !branch || !semester) return [];
-  const admin = await createServiceRoleClient();
-  const resolvedCourse = courseId ? await resolveCourseId(admin, courseId) : null;
-
-  const { data, error } = await admin.rpc('get_section_attendance_summary', {
-    p_program: program,
-    p_branch: branch,
-    p_semester: Number(semester),
-    p_section: section || null,
-    p_course_id: resolvedCourse,
-    p_start: startDate || null,
-    p_end: endDate || null,
-  });
-  if (error || !data) return [];
-
-  return (data as any[]).map((r) => {
-    const total = Number(r.total_classes) || 0;
-    const present = Number(r.present_classes) || 0;
-    return {
-      studentId: r.student_id,
-      studentName: r.full_name || 'Unknown',
-      collegeId: r.college_id,
-      totalClasses: total,
-      presentClasses: present,
-      absentClasses: total - present,
-      percentage: pct(present, total),
-    };
-  });
-}
-
 /** Institution-wide attendance rolled up Program → Branch → Year → Section (single SQL GROUP BY). */
 export async function getAggregatedAttendance(): Promise<{ success: boolean; data?: AggregatedData; error?: string }> {
   try {
     await requireRole(...ATTENDANCE_ADMINS);
     const admin = await createServiceRoleClient();
     const { data, error } = await admin.rpc('get_attendance_rollup');
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
 
     const node = (): RollupNode => ({ totalClasses: 0, totalPresent: 0, percentage: 0 });
     const result: AggregatedData = { duplicateCount: 0, incompleteCount: 0, totalRecords: 0, overall: node(), byProgram: {} };
@@ -169,7 +127,9 @@ export async function uploadAttendanceCsv(
     const studentId = idMap.get(collegeId);
     if (!studentId) { errors.push(`Student not found: ${collegeId}`); continue; }
 
-    const status = statusRaw === 'p' || statusRaw === 'present' ? 'Present' : 'Absent';
+    const status = statusRaw === 'p' || statusRaw === 'present' ? 'Present' : statusRaw === 'a' || statusRaw === 'absent' ? 'Absent' : null;
+    if (!status) { errors.push(`Skipped ${collegeId}: status must be Present/P or Absent/A`); continue; }
+    if (date > todayInInstitution()) { errors.push(`Skipped ${collegeId}: ${date} is in the future`); continue; }
     // Last row wins for duplicate keys inside the same file.
     rowsByKey.set(`${classId}|${studentId}|${date}|${period}`, {
       class_id: classId, student_id: studentId, date, period, status, teacher_id: auth.caller.userId,
@@ -182,7 +142,7 @@ export async function uploadAttendanceCsv(
     const { error } = await admin.from('attendance').upsert(part, { onConflict: 'class_id,student_id,date,period' });
     if (error) {
       errors.push(error.message);
-      return { success: saved > 0, error: error.message, savedCount: saved, skippedCount: records.length - saved, errors };
+      return { success: saved > 0, error: publicError(error), savedCount: saved, skippedCount: records.length - saved, errors };
     }
     saved += part.length;
   }
@@ -199,7 +159,8 @@ export async function uploadAttendanceCsv(
 /** Raw attendance rows for CSV export (columns match the admin page's header). */
 export async function getAttendanceForExport(filters?: { program?: string; branch?: string; year?: string | number; section?: string }): Promise<{ success: boolean; rows?: any[]; error?: string }> {
   try {
-    await requireRole(...ATTENDANCE_ADMINS);
+    const caller = await requireRole(...ATTENDANCE_ADMINS);
+    await logAccess(caller, 'attendance.exported', undefined, { filters: filters ?? null });
     const admin = await createServiceRoleClient();
     const rows = await fetchAllRows(() => {
       let q = admin
@@ -252,9 +213,10 @@ export async function saveAttendance(payload: SaveAttendancePayload): Promise<Ac
 
   const { classId, date, period, studentRecords } = payload;
   if (!studentRecords || studentRecords.length === 0) return { success: false, error: 'No student records to save.' };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > new Date().toISOString().slice(0, 10)) {
-    return { success: false, error: 'Attendance cannot be recorded for a future date.' };
-  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { success: false, error: 'Invalid date.' };
+  if (date > todayInInstitution()) return { success: false, error: 'Attendance cannot be recorded for a future date.' };
+  if (!PERIOD_SLOTS[Number(period)]) return { success: false, error: 'Invalid period.' };
+  if (!isUuid(classId)) return { success: false, error: 'Invalid class.' };
   try {
     await assertClassAccess(auth.caller, classId);
   } catch (e: any) {
@@ -275,7 +237,7 @@ export async function saveAttendance(payload: SaveAttendancePayload): Promise<Ac
 
   for (const part of chunk(rows, 1000)) {
     const { error } = await admin.from('attendance').upsert(part, { onConflict: 'class_id,student_id,date,period' });
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
   }
   return { success: true, message: `Attendance saved for ${rows.length} students.` };
 }

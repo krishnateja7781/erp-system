@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { BellRing, Circle, CheckCircle, AlertTriangle, Info, ArrowLeft, Loader2 } from "lucide-react";
 import { type NotificationMessage } from '@/components/layout/notification-bell';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import Link from '@/components/app-link';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { getMyNotifications, markNotificationRead, markAllNotificationsRead, broadcastNotification } from '@/actions/notification-actions';

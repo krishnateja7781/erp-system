@@ -2,17 +2,15 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import Link from '@/components/app-link';
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PlusCircle, Search, MoreHorizontal, Eye, Users, Wrench, Loader2, AlertTriangle, RefreshCw, Trash2 } from "lucide-react";
+import { PlusCircle, Search, Eye, Loader2, AlertTriangle, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from '@/hooks/use-toast';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
-import { getHostels as fetchHostels, addHostel, deleteHostel, type NewHostelPayload } from '@/actions/hostel-actions';
+import { getHostels as fetchHostels, addHostel } from '@/actions/hostel-actions';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from '@/components/ui/dialog';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { useForm } from 'react-hook-form';
@@ -26,8 +24,8 @@ import { useAuthProtection } from '@/hooks/useAuthProtection';
 
 const addHostelSchema = z.object({
     name: z.string().min(3, "Hostel name must be at least 3 characters."),
-    type: z.enum(['Boys', 'Girls'], { required_error: "Please select a type." }),
-    status: z.enum(['Operational', 'Under Maintenance', 'Closed'], { required_error: "Please select a status." }),
+    type: z.enum(['Boys', 'Girls'], { error: "Please select a type." }),
+    status: z.enum(['Operational', 'Under Maintenance', 'Closed'], { error: "Please select a status." }),
     wardenName: z.string().min(3, "Warden name is required."),
     wardenContact: z.string().min(10, "A valid contact number is required."),
     wardenEmail: z.string().email("Please enter a valid email."),
@@ -105,7 +103,6 @@ export default function AdminHostelsPage() {
     const [error, setError] = React.useState<string | null>(null);
     const [searchTerm, setSearchTerm] = React.useState('');
     const [isAddHostelDialogOpen, setIsAddHostelDialogOpen] = React.useState(false);
-    const { toast } = useToast();
     const { currentUser } = useAuthProtection();
 
     const loadHostels = React.useCallback(async () => {
@@ -136,15 +133,6 @@ export default function AdminHostelsPage() {
         return (hostel.capacity || 0) > 0 ? Math.round(((hostel.occupied || 0) / (hostel.capacity || 1)) * 100) : 0;
     };
 
-    const confirmDeleteHostel = async (hostelId: string, hostelName: string) => {
-        const result = await deleteHostel(hostelId);
-        if (result.success) {
-            toast({ title: "Hostel Deleted", description: `${hostelName} has been removed.` });
-            loadHostels();
-        } else {
-            toast({ variant: "destructive", title: "Deletion Failed", description: result.error });
-        }
-    };
 
     if (isLoading) {
         return (

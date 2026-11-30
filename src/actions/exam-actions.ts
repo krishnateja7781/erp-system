@@ -4,6 +4,8 @@ import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, requireStudentAccess, pinToSelf, isUuid } from '@/lib/auth-guard';
 import { fetchAllRows } from '@/lib/db';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
+import { institutionNow } from '@/lib/utils';
 
 const EXAM_ADMINS = ['emp:exam_marks_management'] as const;
 
@@ -45,7 +47,7 @@ export async function deleteExamSchedule(examId: string): Promise<ActionResult> 
   if (!isUuid(examId)) return { success: false, error: 'Invalid exam.' };
   const admin = await createServiceRoleClient();
   const { error } = await admin.from('exams').delete().eq('id', examId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Exam schedule deleted successfully.' };
 }
 
@@ -86,10 +88,12 @@ export interface HallTicketData {
 
 function examStatus(date: string | null, start: string | null, end: string | null): ExamStatus {
   if (!date) return 'Upcoming';
-  const today = new Date().toISOString().slice(0, 10);
+  // Exam dates/times are institution-local; compare against institution time, not the server clock.
+  const now = institutionNow();
+  const today = now.date;
   if (date > today) return 'Upcoming';
   if (date < today) return 'Completed';
-  const nowTime = new Date().toTimeString().slice(0, 8);
+  const nowTime = now.time;
   if (start && nowTime < start) return 'Upcoming';
   if (end && nowTime > end) return 'Completed';
   return 'Ongoing';
@@ -187,10 +191,23 @@ export async function getHallTicket(
   }
 }
 
+/** True when the teacher (profile id) teaches a class of the exam's course. */
+async function teacherTeachesExam(admin: any, teacherProfileId: string, examId: string): Promise<boolean> {
+  const { data: exam } = await admin.from('exams').select('course_id').eq('id', examId).maybeSingle();
+  if (!exam) return false;
+  const { count } = await admin
+    .from('classes')
+    .select('id, teachers!inner(profile_id)', { count: 'exact', head: true })
+    .eq('course_id', exam.course_id)
+    .eq('teachers.profile_id', teacherProfileId);
+  return (count || 0) > 0;
+}
+
 export async function getExamById(examId: string): Promise<any> {
-  await requireRole('teacher', ...EXAM_ADMINS);
+  const caller = await requireRole('teacher', ...EXAM_ADMINS);
   if (!isUuid(examId)) return null;
   const admin = await createServiceRoleClient();
+  if (caller.role === 'teacher' && !(await teacherTeachesExam(admin, caller.userId, examId))) return null;
   const { data } = await admin
     .from('exams')
     .select('*, courses(name, code, program, branch, semester, credits)')
@@ -214,9 +231,11 @@ export interface StudentEligibility {
 
 /** Eligibility for every student sitting an exam — computed in one set-based SQL call. */
 export async function getTeacherExamStudents(examId: string, _teacherId?: string): Promise<StudentEligibility[]> {
-  await requireRole('teacher', ...EXAM_ADMINS);
+  const caller = await requireRole('teacher', ...EXAM_ADMINS);
   if (!isUuid(examId)) return [];
   const admin = await createServiceRoleClient();
+  // Attendance and fee balances are sensitive: a teacher sees them only for exams of courses they teach.
+  if (caller.role === 'teacher' && !(await teacherTeachesExam(admin, caller.userId, examId))) return [];
   // Uses the session's configured hall-ticket rules (exam_sessions).
   const { data, error } = await admin.rpc('get_exam_eligibility', { p_exam_id: examId, p_min_attendance: null });
   if (error || !data) return [];
@@ -270,6 +289,8 @@ export async function scheduleExamsAndSetupHallTickets(config: { filters: any; e
   const missing = codes.filter((c) => !courseByCode.has(c));
   if (missing.length) return { success: false, error: `Unknown course code(s): ${missing.join(', ')}` };
 
+  const badDate = exams.find((e) => !/^\d{4}-\d{2}-\d{2}$/.test(String(e.date || '')));
+  if (badDate) return { success: false, error: `Enter a valid date for ${badDate.courseCode || 'every exam'}.` };
   const badTime = exams.find((e) => e.startTime && e.endTime && e.startTime >= e.endTime);
   if (badTime) return { success: false, error: `End time must be after start time for ${badTime.courseCode}.` };
   const rows = exams.map((e) => {
@@ -310,12 +331,12 @@ export async function scheduleExamsAndSetupHallTickets(config: { filters: any; e
     },
     { onConflict: 'program,branch,semester,exam_type,academic_year' },
   );
-  if (sessErr) return { success: false, error: sessErr.message };
+  if (sessErr) return { success: false, error: publicError(sessErr) };
 
   const { error } = await admin.from('exams').insert(rows);
   if (error) {
     if (error.code === '23505') return { success: false, error: 'One of these courses already has an exam of this type scheduled.' };
-    return { success: false, error: error.message };
+    return { success: false, error: publicError(error) };
   }
   return { success: true, message: `${rows.length} exam(s) scheduled successfully.` };
 }
@@ -325,6 +346,9 @@ export async function saveExamSchedule(examId: string, schedule: any[]): Promise
   if (!auth.ok) return { success: false, error: auth.error };
   if (!isUuid(examId) || !schedule?.[0]) return { success: false, error: 'Invalid exam.' };
   const u = schedule[0];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(u.date || ''))) return { success: false, error: 'Enter a valid exam date.' };
+  if (u.startTime && u.endTime && u.startTime >= u.endTime) return { success: false, error: 'End time must be after start time.' };
+  if (u.status && !['Scheduled', 'Completed', 'Cancelled', 'Postponed'].includes(u.status)) return { success: false, error: 'Invalid status.' };
   const payload: Record<string, unknown> = { exam_date: u.date, start_time: u.startTime || null, end_time: u.endTime || null };
   if (u.examSessionName) payload.exam_type = u.examSessionName;
   if (u.room !== undefined) payload.room = u.room || null;
@@ -332,6 +356,6 @@ export async function saveExamSchedule(examId: string, schedule: any[]): Promise
 
   const admin = await createServiceRoleClient();
   const { error } = await admin.from('exams').update(payload).eq('id', examId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Schedule updated' };
 }

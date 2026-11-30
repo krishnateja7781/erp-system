@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { useAuthProtection } from '@/hooks/useAuthProtection';
-import { LayoutDashboard, Users, GraduationCap, Building2, UserPlus, RefreshCw, AlertTriangle, Activity, IndianRupee, Wallet, CreditCard, Home, BedDouble, CalendarCog, FileCheck, Library, BookOpenCheck, Bookmark } from 'lucide-react';
+import { LayoutDashboard, Users, GraduationCap, Building2, UserPlus, RefreshCw, AlertTriangle, Activity, Wallet, Home, BedDouble, CalendarCog, FileCheck, Library, BookOpenCheck, Bookmark } from 'lucide-react';
 import { getEmployeeDashboardStats, type EmployeeDashboardData } from '@/actions/dashboard-actions';
 import { Button } from '@/components/ui/button';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, CartesianGrid } from 'recharts';

@@ -1,3 +1,4 @@
+import { todayInInstitution } from '@/lib/utils';
 /**
  * Small data-access helpers shared by server actions.
  *
@@ -37,9 +38,9 @@ export function chunk<T>(items: T[], size = 500): T[][] {
   return out;
 }
 
+/** Today (YYYY-MM-DD) in the institution's timezone, not the server's. */
 export function todayISODate(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return todayInInstitution();
 }
 
 /** Courses are referenced by UUID or by human code ("BT3CSE001"); resolve to UUID. */

@@ -15,7 +15,6 @@ import { TimetableGrid } from '@/components/shared/TimetableGrid';
 import { deleteTeacher } from '@/actions/staff-actions';
 import { type FullTeacherData } from '@/lib/types';
 import { AddStaffDialog } from '@/components/admin/staff/add-staff-dialog';
-import type { ScheduleEntry } from '@/lib/types';
 
 interface TeacherProfileClientPageProps {
     /** Portal this page lives in, so navigation stays inside it. */
@@ -36,11 +35,11 @@ export function TeacherProfileClientPage({ initialTeacherData, basePath = '/admi
 
     const confirmDeleteTeacher = async () => {
         if (!teacherData?.profile) return;
-        const { id, name } = teacherData.profile;
+        const { id } = teacherData.profile;
         const result = await deleteTeacher(id);
 
         if (result.success) {
-            toast({ title: "Teacher Deleted", description: result.message });
+            toast({ title: "Teacher Deactivated", description: result.message });
             router.push(basePath === '/admin' ? '/admin/staff' : '/employee/teachers');
         } else {
             toast({ variant: "destructive", title: "Deletion Failed", description: result.error });
@@ -69,15 +68,15 @@ export function TeacherProfileClientPage({ initialTeacherData, basePath = '/admi
                                 <AlertDialog>
                                     <AlertDialogTrigger asChild>
                                         <Button variant="destructive">
-                                            <Trash2 className="mr-2 h-4 w-4" /> Delete Teacher
+                                            <Trash2 className="mr-2 h-4 w-4" /> Deactivate Teacher
                                         </Button>
                                     </AlertDialogTrigger>
                                     <AlertDialogContent>
                                         <AlertDialogHeader>
                                             <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
                                             <AlertDialogDescription>
-                                                This action cannot be undone. This will permanently delete the profile for
-                                                <span className="font-semibold"> {profile?.name} ({profile?.staffId})</span> and unassign them from all classes.
+                                                This deactivates
+                                                <span className="font-semibold"> {profile?.name} ({profile?.staffId})</span>. Their sign-in is blocked; marks, fees, attendance and other records are kept. Set their status back to Active to restore access.
                                             </AlertDialogDescription>
                                         </AlertDialogHeader>
                                         <AlertDialogFooter>
@@ -86,7 +85,7 @@ export function TeacherProfileClientPage({ initialTeacherData, basePath = '/admi
                                                 className="bg-destructive hover:bg-destructive/90"
                                                 onClick={confirmDeleteTeacher}
                                             >
-                                                Delete
+                                                Deactivate
                                             </AlertDialogAction>
                                         </AlertDialogFooter>
                                     </AlertDialogContent>
@@ -102,7 +101,7 @@ export function TeacherProfileClientPage({ initialTeacherData, basePath = '/admi
                 <Card>
                     <CardHeader className="flex flex-col items-center text-center md:flex-row md:items-start md:text-left space-y-4 md:space-y-0 md:space-x-6">
                         <Avatar className="h-24 w-24 border">
-                            <AvatarImage src={profile?.avatarUrl || undefined} alt={profile?.name || 'Teacher'} data-ai-hint={`${profile?.department || ''} teacher`} />
+                            <AvatarImage src={profile?.avatarUrl || undefined} alt={profile?.name || 'Teacher'} />
                             <AvatarFallback className="text-3xl">{profile?.initials || '?'}</AvatarFallback>
                         </Avatar>
                         <div className="flex-1">

@@ -1,4 +1,5 @@
 'use client';
+import { todayInInstitution } from '@/lib/utils';
 
 import * as React from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -79,7 +80,7 @@ export function LoansPanel({ books: booksProp, onChanged }: { books?: Book[]; on
     onChanged?.();
   };
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayInInstitution();
 
   return (
     <Card className="card-elevated">

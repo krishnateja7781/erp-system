@@ -4,9 +4,8 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
-import { Mail, Phone, Home, Calendar, BedDouble, GraduationCap, CheckCircle, BookOpen, DollarSign } from "lucide-react";
+import { Mail, Phone, Home, Calendar, GraduationCap, CheckCircle, BookOpen } from "lucide-react";
 import type { FullStudentData } from '@/lib/types';
 
 interface StudentProfileViewProps {
@@ -14,16 +13,9 @@ interface StudentProfileViewProps {
 }
 
 export function StudentProfileView({ studentData }: StudentProfileViewProps) {
-    const { profile, attendance, marks, fees, hostelInfo } = studentData;
+    // Fee details are intentionally not shown to teachers.
+    const { profile, attendance, marks, hostelInfo } = studentData;
 
-    const getFeeStatusBadge = (status: string | null) => {
-        switch (status?.toLowerCase()) {
-            case 'paid': return <Badge variant="default" className="bg-green-600 hover:bg-green-700">Paid</Badge>;
-            case 'pending': return <Badge variant="secondary" className="bg-yellow-500 hover:bg-yellow-600 text-black">Pending</Badge>;
-            case 'overdue': return <Badge variant="destructive">Overdue</Badge>;
-            default: return <Badge variant="outline">{status || 'N/A'}</Badge>;
-        }
-    };
 
     return (
         <div className="space-y-6">

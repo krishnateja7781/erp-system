@@ -5,7 +5,7 @@ import * as React from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
-import Link from 'next/link';
+import Link from '@/components/app-link';
 import { Button } from "@/components/ui/button";
 import {
   Form,
@@ -97,7 +97,7 @@ export function ForgotPasswordForm() {
         </Form>
       </CardContent>
       <CardFooter className="text-center text-sm px-6 pb-8">
-        <Link href="/login" className="text-primary hover:text-primary/80 hover:underline transition-colors font-medium">
+        <Link href="/login" className="inline-block py-2 text-primary hover:text-primary/80 hover:underline transition-colors font-medium">
           Back to Sign In
         </Link>
       </CardFooter>

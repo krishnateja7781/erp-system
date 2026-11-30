@@ -11,7 +11,7 @@ import { getMyTeacherId } from "@/actions/teacher-actions";
 import type { ExamSchedule } from "@/lib/types";
 import { useToast } from "@/hooks/use-toast";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import Link from 'next/link';
+import Link from '@/components/app-link';
 
 export default function TeacherExamsPage() {
     const { toast } = useToast();

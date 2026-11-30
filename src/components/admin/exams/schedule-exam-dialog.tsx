@@ -13,8 +13,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Loader2, PlusCircle, Trash2, ArrowRight, ArrowLeft } from "lucide-react";
 import { getCoursesForSelection } from '@/actions/course-actions';
 import { scheduleExamsAndSetupHallTickets, saveExamSchedule } from '@/actions/exam-actions';
-import type { Student, ExamSchedule } from '@/lib/types';
-import { getStudentProfileDetails } from '@/actions/dashboard-actions';
+import type { ExamSchedule } from '@/lib/types';
 import { HallTicketDisplay } from '@/components/student/hallticket-display';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -44,7 +43,6 @@ interface ScheduleExamDialogProps {
 const programs = [...PROGRAMS];
 const years = ["1", "2", "3", "4", "5"];
 const semesters = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
-const hardcodedBranches: Record<string, string[]> = { ...BRANCHES };
 const examSessionTypes = ["IA-1", "IA-2", "SEE (semester end examinations)"];
 
 export function ScheduleExamDialog({ isOpen, onOpenChange, onScheduleSaved, mode, initialData }: ScheduleExamDialogProps) {
@@ -70,9 +68,8 @@ export function ScheduleExamDialog({ isOpen, onOpenChange, onScheduleSaved, mode
     const [controllerSignature, setControllerSignature] = React.useState("Controller of Examinations");
     const [minAttendance, setMinAttendance] = React.useState(75);
     const [minFeePaidPercent, setMinFeePaidPercent] = React.useState(50);
-    const [dummyStudent, setDummyStudent] = React.useState<any>(null);
 
-    const branchesForSelectedProgram = hardcodedBranches[program] || [];
+    const branchesForSelectedProgram = BRANCHES[program] || [];
 
     const resetDialog = React.useCallback(() => {
         setStep('schedule');
@@ -123,18 +120,6 @@ export function ScheduleExamDialog({ isOpen, onOpenChange, onScheduleSaved, mode
         }
     }, [program, branch, semester, toast]);
 
-    React.useEffect(() => {
-        if (step === 'hallticket' && !dummyStudent) {
-            const fetchDummyStudent = async () => {
-                const dummyStudentData: Student = { id: 'PREVIEW_STUDENT_01', collegeId: `${program.substring(0, 2).toUpperCase()}${year}XX0001`, name: 'John Doe', program, branch, year: parseInt(year), semester: parseInt(semester), section: 'A', batch: '2024', status: 'Active', type: 'Day Scholar', gender: 'Male', avatarUrl: 'https://placehold.co/150x150.png', initials: 'JD' };
-                const studentDetails = await getStudentProfileDetails(dummyStudentData.id);
-                setDummyStudent(studentDetails ? studentDetails.profile : dummyStudentData);
-            }
-            fetchDummyStudent().catch(() => {
-                setDummyStudent({ name: 'John Doe', collegeId: 'PREVIEW001', program, branch, year: parseInt(year), semester: parseInt(semester), photoUrl: 'https://placehold.co/150x150.png' })
-            });
-        }
-    }, [step, dummyStudent, program, branch, year, semester]);
 
     const availableCourses = React.useMemo(() => {
         const addedCodes = new Set(examRows.map(row => row.courseCode));
@@ -204,19 +189,20 @@ export function ScheduleExamDialog({ isOpen, onOpenChange, onScheduleSaved, mode
         setIsLoading(false);
     };
 
+    // Template preview: shows the layout with labelled blanks, never a made-up student.
     const previewHallTicketData = React.useMemo(() => {
-        if (!dummyStudent) return null;
+        const y = parseInt(year) || undefined;
+        const sem = parseInt(semester) || undefined;
         return {
-            studentId: dummyStudent.id, studentName: dummyStudent.name, studentPhotoUrl: dummyStudent.avatarUrl, studentCollegeId: dummyStudent.collegeId,
-            program: dummyStudent.program, branch: dummyStudent.branch, year: dummyStudent.year, semester: dummyStudent.semester,
+            studentId: 'preview', studentName: '[Student name]', studentPhotoUrl: undefined, studentCollegeId: '[College ID]',
+            program, branch, year: y, semester: sem,
             examSessionName: examSessionType, instructions, controllerSignaturePlaceholder: controllerSignature, generatedDate: new Date().toISOString(),
             eligibility: { minAttendance, minFeePaidPercent },
-            exams: examRows.map((er, i) => ({ ...er, id: `prev_${i}`, status: 'Scheduled' as const, program: dummyStudent.program, branch: dummyStudent.branch, year: dummyStudent.year, semester: dummyStudent.semester })),
+            exams: examRows.map((er, i) => ({ ...er, id: `prev_${i}`, status: 'Scheduled' as const, program, branch, year: y, semester: sem })),
         };
-    }, [dummyStudent, examRows, examSessionType, instructions, controllerSignature, minAttendance, minFeePaidPercent]);
+    }, [program, branch, year, semester, examRows, examSessionType, instructions, controllerSignature, minAttendance, minFeePaidPercent]);
 
     const title = mode === 'edit' ? 'Edit Exam Schedule' : 'Schedule Exams & Hall Tickets';
-    const description = mode === 'edit' ? 'Modify the details of an existing exam schedule.' : 'Step-by-step process to schedule exams and generate hall tickets.';
 
     return (
         <Dialog open={isOpen} onOpenChange={onOpenChange}>

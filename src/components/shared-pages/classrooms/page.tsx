@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
 import type { AppUser } from '@/hooks/useAuthProtection';
 import { BookOpen, Loader2, Plus, UserPlus, MoreVertical, Info, Trash2, ArrowLeft } from 'lucide-react';
-import Link from 'next/link';
+import Link from '@/components/app-link';
 import { createClassroom, getMyClassrooms, joinClassroom, deleteClassroom } from '@/actions/classroom-actions';
 import { getMyProfile } from '@/actions/auth-actions';
 import type { Classroom } from '@/lib/types';

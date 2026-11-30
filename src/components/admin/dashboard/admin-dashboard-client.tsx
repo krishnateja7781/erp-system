@@ -1,11 +1,10 @@
 
 'use client';
 
-import * as React from 'react';
-import Link from 'next/link';
+import Link from '@/components/app-link';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from '@/components/ui/button';
-import { Users, LogIn, Loader2, Activity, Banknote, BarChartHorizontal } from "lucide-react";
+import { Users, LogIn, Activity, BarChartHorizontal } from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -23,7 +22,7 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from "@/components/ui/chart"
-import type { AdminDashboardData, LoginEvent } from '@/actions/dashboard-actions';
+import type { AdminDashboardData } from '@/actions/dashboard-actions';
 
 const attendanceChartConfig = {
   attendance: { label: "Attendance %", color: "hsl(var(--chart-1))" },

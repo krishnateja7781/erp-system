@@ -1,14 +1,11 @@
 'use client';
+import { todayInInstitution } from '@/lib/utils';
 
 import * as React from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuthProtection } from '@/hooks/useAuthProtection';
-import {
-    CalendarCog, BookOpenCheck, Library, ClipboardCheck, TrendingUp,
-    AlertTriangle, RefreshCw, Users, Award, BarChart3, CheckCircle2,
-    Clock, Calendar, Loader2, FileText, Target
-} from 'lucide-react';
+import { CalendarCog, BookOpenCheck, Library, ClipboardCheck, TrendingUp, AlertTriangle, RefreshCw, Users, Award, BarChart3, CheckCircle2, Clock, Calendar, FileText, Target } from 'lucide-react';
 import {
     ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip,
     CartesianGrid, PieChart, Pie, Cell, Legend
@@ -22,7 +19,7 @@ import type { ExamSchedule } from '@/lib/types';
 const GRADE_COLORS: Record<string, string> = {
     'O': '#10b981', 'A+': '#3b82f6', 'A': '#6366f1',
     'B+': '#8b5cf6', 'B': '#a78bfa', 'C+': '#f59e0b',
-    'C': '#fb923c', 'P': '#f97316', 'FAIL': '#ef4444'
+    'C': '#fb923c', 'P': '#f97316', 'F': '#ef4444', 'FAIL': '#ef4444'
 };
 
 const STATUS_COLORS: Record<string, string> = {
@@ -77,7 +74,7 @@ export default function EmployeeExamsDashboardPage() {
                 });
             });
 
-            const today = new Date().toISOString().split('T')[0];
+            const today = todayInInstitution();
             const upcomingExams = exams
                 .filter(e => e.status === 'Scheduled' && e.date >= today)
                 .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())

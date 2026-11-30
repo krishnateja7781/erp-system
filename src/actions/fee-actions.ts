@@ -4,6 +4,9 @@ import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, requireStudentAccess, isUuid } from '@/lib/auth-guard';
 import { fetchAllRows } from '@/lib/db';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
+import { logAccess } from '@/lib/access-log';
+import { PROGRAMS } from '@/lib/academic-codes';
 
 const FEE_STAFF = ['emp:fee_management'] as const;
 
@@ -51,7 +54,8 @@ export async function getStudentsForFeeFiltering(filters: { program?: string; br
 /** Accepts either students.id or the student's profile id. */
 export async function getStudentFeeDetails(studentId: string): Promise<{ success: boolean; data?: FeeRecord; error?: string }> {
   try {
-    const { studentId: sid } = await requireStudentAccess(studentId, [...FEE_STAFF]);
+    const { studentId: sid, caller, profileId } = await requireStudentAccess(studentId, [...FEE_STAFF]);
+    if (caller.userId !== profileId) await logAccess(caller, 'student_fees.viewed', { type: 'profile', id: profileId });
     const admin = await createServiceRoleClient();
     const [{ data: fees, error }, { data: student }] = await Promise.all([
       admin
@@ -60,7 +64,7 @@ export async function getStudentFeeDetails(studentId: string): Promise<{ success
         .eq('student_id', sid),
       admin.from('students').select('current_year, profiles(full_name)').eq('id', sid).maybeSingle(),
     ]);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
 
     const college = { total: 0, paid: 0, balance: 0 };
     const hostel = { total: 0, paid: 0, balance: 0 };
@@ -143,7 +147,92 @@ export async function recordAdminPayment(payload: {
   });
   if (error) {
     if (error.code === '23505') return { success: false, error: 'This transaction ID has already been recorded.' };
-    return { success: false, error: error.message };
+    return { success: false, error: publicError(error) };
   }
+  await logAccess(auth.caller, 'fee_payment.recorded', { type: 'student', id: payload.studentId }, { amount, fee_type: feeType });
   return { success: true, message: 'Payment successfully recorded.', data };
+}
+
+// ── Fee amounts (fee_structures) ─────────────────────────────────────────────
+//
+// The most specific row wins for each student: program + year of study, then
+// program only, then year only, then the institution-wide row (both blank).
+
+export interface FeeStructureRow {
+  id: string;
+  program: string | null;
+  feeType: 'college' | 'hostel';
+  studyYear: number | null;
+  amount: number;
+}
+
+/** Fee department manages both; hostel staff may also manage hostel amounts. */
+async function authorizeFeeAmounts(feeType?: string) {
+  const auth = await authorize(...FEE_STAFF, 'emp:hostel_management');
+  if (!auth.ok) return auth;
+  const c = auth.caller;
+  if (feeType === 'college' && c.role === 'employee' && c.employeeType !== 'fee_management') {
+    return { ok: false as const, error: 'Only the fee department can set college fees.' };
+  }
+  return auth;
+}
+
+export async function getFeeStructures(): Promise<{ success: boolean; data?: FeeStructureRow[]; error?: string }> {
+  const auth = await authorizeFeeAmounts();
+  if (!auth.ok) return { success: false, error: auth.error };
+  const admin = await createServiceRoleClient();
+  const { data, error } = await admin.from('fee_structures').select('id, program, fee_type, study_year, amount').order('fee_type').order('program', { nullsFirst: true }).order('study_year', { nullsFirst: true });
+  if (error) return { success: false, error: publicError(error) };
+  return {
+    success: true,
+    data: (data || []).map((r: any) => ({ id: r.id, program: r.program, feeType: r.fee_type, studyYear: r.study_year, amount: Number(r.amount) })),
+  };
+}
+
+/**
+ * Creates or updates the amount for one (program, fee type, year of study) slot,
+ * then bills students who have no fee demand yet for their current year.
+ * Bills already issued keep their amount.
+ */
+export async function saveFeeStructure(input: { program: string | null; feeType: 'college' | 'hostel'; studyYear: number | null; amount: number }): Promise<ActionResult> {
+  const feeType = input?.feeType;
+  if (feeType !== 'college' && feeType !== 'hostel') return { success: false, error: 'Choose college or hostel.' };
+  const auth = await authorizeFeeAmounts(feeType);
+  if (!auth.ok) return { success: false, error: auth.error };
+
+  const program = input.program ? String(input.program) : null;
+  if (program && !PROGRAMS.includes(program)) return { success: false, error: 'Unknown program.' };
+  const studyYear = input.studyYear == null || input.studyYear === ('' as any) ? null : Number(input.studyYear);
+  if (studyYear !== null && (!Number.isInteger(studyYear) || studyYear < 1 || studyYear > 6)) return { success: false, error: 'Year of study must be 1 to 6.' };
+  const amount = Number(input.amount);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 10_000_000) return { success: false, error: 'Enter an amount between ₹0 and ₹1,00,00,000.' };
+
+  const admin = await createServiceRoleClient();
+  let existing = admin.from('fee_structures').select('id').eq('fee_type', feeType);
+  existing = program ? existing.eq('program', program) : existing.is('program', null);
+  existing = studyYear !== null ? existing.eq('study_year', studyYear) : existing.is('study_year', null);
+  const { data: row } = await existing.maybeSingle();
+
+  const { error } = row
+    ? await admin.from('fee_structures').update({ amount }).eq('id', row.id)
+    : await admin.from('fee_structures').insert({ program, fee_type: feeType, study_year: studyYear, amount });
+  if (error) return { success: false, error: error.code === '23505' ? 'An amount for this program and year already exists.' : publicError(error) };
+
+  const { data: billed } = await admin.rpc('generate_fee_demands', { p_student_ids: null });
+  await logAccess(auth.caller, 'fee_structure.saved', { type: 'fee_structure', id: row?.id ?? null }, { program, fee_type: feeType, study_year: studyYear, amount });
+  const newBills = Number(billed) || 0;
+  return { success: true, message: newBills > 0 ? `Saved. ${newBills} student${newBills === 1 ? '' : 's'} billed with the new amount.` : 'Saved. Existing bills keep their amount.' };
+}
+
+export async function deleteFeeStructure(id: string): Promise<ActionResult> {
+  if (!isUuid(id)) return { success: false, error: 'Invalid row.' };
+  const admin = await createServiceRoleClient();
+  const { data: row } = await admin.from('fee_structures').select('fee_type').eq('id', id).maybeSingle();
+  if (!row) return { success: false, error: 'Already removed.' };
+  const auth = await authorizeFeeAmounts(row.fee_type);
+  if (!auth.ok) return { success: false, error: auth.error };
+  const { error } = await admin.from('fee_structures').delete().eq('id', id);
+  if (error) return { success: false, error: publicError(error) };
+  await logAccess(auth.caller, 'fee_structure.deleted', { type: 'fee_structure', id });
+  return { success: true, message: 'Removed. Bills already issued are not changed.' };
 }

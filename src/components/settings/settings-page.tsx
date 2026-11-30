@@ -11,6 +11,8 @@ import { KeyRound, Bell, Palette, ArrowLeft } from "lucide-react";
 import { sendPasswordResetLink, updateNotificationPreferences, getUserSettings } from '@/actions/user-actions';
 import { useAuthProtection } from '@/hooks/useAuthProtection';
 import { useRouter } from 'next/navigation';
+import { PrivacyCenter } from '@/components/settings/privacy-center';
+import { TwoFactorCard } from '@/components/settings/two-factor-card';
 
 export function SettingsPageContent() {
     const { toast } = useToast();
@@ -147,7 +149,7 @@ export function SettingsPageContent() {
                         </div>
                         Notifications
                     </CardTitle>
-                    <CardDescription className="text-xs">Control how you receive notifications from the application.</CardDescription>
+                    <CardDescription className="text-xs">Control how you receive notifications from the portal.</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className="flex items-center justify-between gap-4 p-4 border border-border/40 rounded-xl bg-muted/20 hover:bg-muted/30 transition-colors duration-200">
@@ -170,6 +172,10 @@ export function SettingsPageContent() {
                 </CardContent>
             </Card>
 
+            <TwoFactorCard />
+
+            <PrivacyCenter />
+
             <Card className="card-elevated">
                 <CardHeader className="pb-3">
                     <CardTitle className="flex items-center gap-2.5 text-base">
@@ -178,7 +184,7 @@ export function SettingsPageContent() {
                         </div>
                         Appearance
                     </CardTitle>
-                    <CardDescription className="text-xs">Customize the look and feel of the application.</CardDescription>
+                    <CardDescription className="text-xs">Customize the look and feel of the portal.</CardDescription>
                 </CardHeader>
                 <CardContent>
                     <div className="flex items-center justify-between gap-4 p-4 border border-border/40 rounded-xl bg-muted/20 hover:bg-muted/30 transition-colors duration-200">

@@ -3,10 +3,14 @@
 import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
 import type { ActionResult, UserRole } from '@/lib/types';
+import { publicError } from '@/lib/errors';
+import { isInternalPath } from '@/lib/url-safety';
+
+const NOTIFICATION_TYPES = ['info', 'alert', 'event', 'task'];
 
 /**
  * Notifications are primarily produced by database triggers (fee payments,
- * results, placements, classroom work, hostel events …). These actions cover
+ * results, classroom work, hostel events …). These actions cover
  * reading the caller's own inbox and staff-initiated broadcasts.
  */
 
@@ -44,30 +48,10 @@ export async function getMyNotifications(limit = 20): Promise<{ success: boolean
       .eq('user_id', caller.userId)
       .order('created_at', { ascending: false })
       .limit(safeLimit);
-    if (error) return { success: false, error: error.message };
+    if (error) return { success: false, error: publicError(error) };
     return { success: true, data: (data || []).map(mapRow) };
   } catch (e: any) {
     return { success: false, error: e.message };
-  }
-}
-
-/** @deprecated kept for API compatibility — always returns the caller's own inbox. */
-export async function getNotificationsForUser(_userId: string, limit = 20) {
-  return getMyNotifications(limit);
-}
-
-export async function getUnreadNotificationCount(): Promise<number> {
-  try {
-    const caller = await requireRole();
-    const supabase = await createServiceRoleClient();
-    const { count } = await supabase
-      .from('notifications')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', caller.userId)
-      .eq('is_read', false);
-    return count || 0;
-  } catch {
-    return 0;
   }
 }
 
@@ -81,7 +65,7 @@ export async function markNotificationRead(notificationId: string): Promise<Acti
     .update({ is_read: true })
     .eq('id', notificationId)
     .eq('user_id', auth.caller.userId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true };
 }
 
@@ -94,23 +78,7 @@ export async function markAllNotificationsRead(_notificationIds?: string[]): Pro
     .update({ is_read: true })
     .eq('user_id', auth.caller.userId)
     .eq('is_read', false);
-  if (error) return { success: false, error: error.message };
-  return { success: true };
-}
-
-/** Server-internal helper: notify one user. Only staff may target other users. */
-export async function createNotification(userId: string, title: string, message: string, type = 'info'): Promise<ActionResult> {
-  const auth = await authorize('super_admin', 'employee', 'teacher');
-  if (!auth.ok) return { success: false, error: auth.error };
-  if (!isUuid(userId) || !title?.trim()) return { success: false, error: 'Recipient and title are required.' };
-  const supabase = await createServiceRoleClient();
-  const { error } = await supabase.from('notifications').insert({
-    user_id: userId,
-    title: title.trim().slice(0, 200),
-    message: (message || '').slice(0, 2000),
-    type,
-  });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true };
 }
 
@@ -132,8 +100,13 @@ export async function broadcastNotification(payload: BroadcastPayload): Promise<
   const auth = await authorize('super_admin', 'employee');
   if (!auth.ok) return { success: false, error: auth.error };
 
-  const title = payload.title?.trim();
+  const title = payload?.title?.trim();
   if (!title) return { success: false, error: 'Title is required.' };
+  if (payload.type && !NOTIFICATION_TYPES.includes(payload.type)) return { success: false, error: 'Invalid notification type.' };
+  // Links open inside the app only, so an announcement can't send everyone to a phishing page.
+  if (payload.link && !isInternalPath(payload.link)) return { success: false, error: 'Link must be a page in this app, e.g. /student/fees.' };
+  const ROLES = ['super_admin', 'employee', 'teacher', 'student'];
+  if (payload.roles && !payload.roles.every((r) => ROLES.includes(r))) return { success: false, error: 'Invalid audience.' };
 
   const supabase = await createServiceRoleClient();
   const { data, error } = await supabase.rpc('broadcast_notification', {
@@ -144,6 +117,6 @@ export async function broadcastNotification(payload: BroadcastPayload): Promise<
     p_link: payload.link || null,
     p_sender: auth.caller.userId,
   });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: `Announcement delivered to ${data ?? 0} users.` };
 }

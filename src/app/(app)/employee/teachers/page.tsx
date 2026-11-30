@@ -140,6 +140,7 @@ export default function EmployeeTeachersPage() {
                       <TableCell className="text-xs text-muted-foreground max-w-[200px]">
                         {t.email ? <span className="inline-flex items-center gap-1.5 truncate"><Mail className="h-3.5 w-3.5 flex-shrink-0" />{t.email}</span> : '—'}
                       </TableCell>
+                      <TableCell>{getStatusBadge(t.status)}</TableCell>
                       <TableCell className="text-right pr-4">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>

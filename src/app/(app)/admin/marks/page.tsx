@@ -8,23 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Save, Calculator, Loader2, ArrowLeft, BookOpen, Users, CalendarDays, AlertTriangle } from "lucide-react";
+import { Save, Calculator, Loader2, ArrowLeft, BookOpen, Users } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { getExamSchedules } from '@/actions/exam-actions';
-import { getStudentsForClass } from '@/actions/teacher-actions';
-import {
-    getClassIdForSection,
-    getMarksForClass,
-    calculateFinalMarks,
-    saveMarksBatch,
-    type MarksRecord,
-} from '@/actions/marks-actions';
-import { formatDate } from '@/lib/utils';
+import { getMarksSheet, calculateFinalMarks, saveMarksBatch, type MarksRecord } from '@/actions/marks-actions';
 
 type MarksEntry = MarksRecord & { isModified?: boolean };
 type ViewState = 'select' | 'marks_entry';
 
-export default function EmployeeMarksPage() {
+export default function MarksEntryPage() {
     const { toast } = useToast();
 
     // View state
@@ -80,13 +72,14 @@ export default function EmployeeMarksPage() {
 
         setIsLoadingRoster(true);
         try {
-            const classId = await getClassIdForSection(
-                selectedExam.program,
-                selectedExam.branch,
-                selectedExam.semester,
-                section.trim().toUpperCase(),
-                selectedExam.courseId
-            );
+            // One call finds the class and loads its roster and marks.
+            const { classId, students: fetchedStudents, marks: fetchedMarks } = await getMarksSheet({
+                program: selectedExam.program,
+                branch: selectedExam.branch,
+                semester: selectedExam.semester,
+                section: section.trim().toUpperCase(),
+                courseId: selectedExam.courseId,
+            });
 
             if (!classId) {
                 toast({ variant: 'destructive', title: 'Not Found', description: 'Could not locate a class matching that section.' });
@@ -96,9 +89,6 @@ export default function EmployeeMarksPage() {
 
             setSelectedClassId(classId);
             setActiveSession(selectedExam.examSessionName || selectedExam.examType || 'SEE');
-
-            const fetchedStudents = await getStudentsForClass(classId);
-            const fetchedMarks = await getMarksForClass(classId);
 
             setStudents(fetchedStudents);
             const initialMarksState: Record<string, MarksEntry> = {};
@@ -335,13 +325,6 @@ export default function EmployeeMarksPage() {
                                         const isOtherDisabled = activeSession !== 'Others' || mark.ia1 === null || mark.ia2 === null;
                                         const isSeeDisabled = !isSeeMode || mark.ia1 === null || mark.ia2 === null || mark.other === null;
 
-                                        const getDisabledLabel = () => {
-                                            if (activeSession === 'IA-2' && mark.ia1 === null) return "Enter IA-1 first";
-                                            if (activeSession === 'Others' && (mark.ia1 === null || mark.ia2 === null)) return "Enter IA-1 & IA-2 first";
-                                            if (isSeeMode && (mark.ia1 === null || mark.ia2 === null || mark.other === null)) return "Enter IA-1, IA-2 & Others first";
-                                            return null;
-                                        };
-
                                         return (
                                             <TableRow key={student.id} className={mark.isModified ? "bg-yellow-50 dark:bg-yellow-900/10" : "hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 border-border/20"}>
                                                 <TableCell className="py-4">
@@ -405,7 +388,7 @@ export default function EmployeeMarksPage() {
                                                     <span className="text-lg font-bold text-primary">{mark.total ?? '-'}</span>
                                                 </TableCell>
                                                 <TableCell className="text-center bg-primary/5">
-                                                    <Badge className="font-bold text-sm" variant={mark.grade === 'FAIL' ? 'destructive' : 'default'}>
+                                                    <Badge className="font-bold text-sm" variant={mark.grade === 'F' || mark.grade === 'FAIL' ? 'destructive' : 'default'}>
                                                         {mark.grade || '-'}
                                                     </Badge>
                                                 </TableCell>

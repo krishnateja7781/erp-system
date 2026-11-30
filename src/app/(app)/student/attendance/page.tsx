@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CheckCircle, XCircle, BarChart2, ListChecks, Loader2 } from "lucide-react";
+import { BarChart2, ListChecks } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import * as React from 'react';
 import { getStudentAttendanceDetails } from '@/actions/student-actions';
@@ -37,8 +37,6 @@ type SemesterAttendance = {
   courses: CourseSummary[];
 };
 
-const daysOfWeek = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
-type DayOfWeek = typeof daysOfWeek[number];
 const periodsArray = [1, 2, 3, 4, 5, 6];
 
 // --- Helper Functions ---

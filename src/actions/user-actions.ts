@@ -4,6 +4,7 @@ import { createServerSupabaseClient, createServiceRoleClient } from '@/lib/supab
 import { authorize } from '@/lib/auth-guard';
 import { withinRateLimit } from '@/lib/rate-limit';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
 
 /** Sends a password reset email via Supabase Auth (never reveals whether the email exists). */
 export async function sendPasswordResetLink(email: string): Promise<ActionResult> {
@@ -36,7 +37,7 @@ export async function updateNotificationPreferences(_uid: string, enabled: boole
     .from('profiles')
     .update({ notification_enabled: !!enabled })
     .eq('id', auth.caller.userId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: `Notifications ${enabled ? 'enabled' : 'disabled'} successfully.` };
 }
 

@@ -2,7 +2,7 @@
 'use client';
 
 import * as React from 'react';
-import { Mail, Phone, Linkedin, Github, UserPlus, Trash2, MapPin, Award } from 'lucide-react';
+import { Mail, Phone, Linkedin, Github, UserPlus, Trash2, MapPin } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar';
 import { cn } from '@/lib/utils';
 import type { Control } from 'react-hook-form';
@@ -13,23 +13,6 @@ import { Textarea } from '../ui/textarea';
 import { Button } from '../ui/button';
 import type { ResumeFormValues } from '@/lib/resume-schema';
 import { Badge } from '../ui/badge';
-
-
-export interface StudentResumeData {
-    name?: string;
-    role?: string;
-    photoUrl?: string;
-    phone?: string;
-    email?: string;
-    address?: string;
-    linkedIn?: string;
-    github?: string;
-    objective?: string;
-    education?: { degree: string; institution: string; year?: string; cgpa?: string; }[];
-    skills?: { value: string }[];
-    projects?: { title: string; description?: string; technologies?: string; }[];
-    achievements?: { value: string }[];
-}
 
 interface ResumeDisplayProps {
     control: Control<ResumeFormValues>;
@@ -70,7 +53,7 @@ export const ResumeDisplay = React.forwardRef<HTMLDivElement, ResumeDisplayProps
                         <FormControl>
                             <div className="relative group mx-auto">
                                 <Avatar className={cn("border-2 border-primary cursor-pointer h-24 w-24", className)}>
-                                    <AvatarImage src={field.value || undefined} alt={name || 'User'} data-ai-hint="student photo" />
+                                    <AvatarImage src={field.value || undefined} alt={name || 'User'} />
                                     <AvatarFallback className="text-3xl">{getInitials(name)}</AvatarFallback>
                                 </Avatar>
                                 <Input type="text" placeholder="Image URL" {...field} className="absolute bottom-0 left-0 w-full text-xs p-1 opacity-0 group-hover:opacity-100 transition-opacity bg-black/50 text-white" />

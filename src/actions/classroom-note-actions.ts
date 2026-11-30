@@ -4,6 +4,8 @@ import { createServiceRoleClient } from '@/lib/supabase';
 import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
 import { canAccessClassroom, isClassroomOwner } from '@/lib/classroom-access';
 import type { ActionResult } from '@/lib/types';
+import { publicError } from '@/lib/errors';
+import { storagePublicPrefix } from '@/lib/url-safety';
 
 export interface ClassroomNote {
   id: string;
@@ -52,7 +54,10 @@ export async function createNoteRecord(payload: {
   const { classroomId, description, fileName, fileUrl, fileType, fileSize } = payload || ({} as any);
   if (!isUuid(classroomId) || !fileName || !fileUrl) return { success: false, error: 'Missing required fields.' };
   if (!(await isClassroomOwner(auth.caller, classroomId))) return { success: false, error: 'Only the classroom owner can upload notes.' };
-  if (!fileUrl.includes(`/${NOTES_BUCKET}/notes/${classroomId}/`)) return { success: false, error: 'Invalid file location.' };
+  // Exact prefix: the file must be in this project's bucket, in this classroom's notes folder.
+  if (typeof fileUrl !== 'string' || !fileUrl.startsWith(storagePublicPrefix(NOTES_BUCKET, 'notes', classroomId))) {
+    return { success: false, error: 'Invalid file location.' };
+  }
 
   const admin = await createServiceRoleClient();
   const { data, error } = await admin
@@ -69,7 +74,7 @@ export async function createNoteRecord(payload: {
     })
     .select()
     .single();
-  if (error) return { success: false, error: `Failed to save note: ${error.message}` };
+  if (error) return { success: false, error: publicError(error, 'Failed to save the note.') };
   return { success: true, message: 'Note uploaded successfully.', note: rowToNote(data) };
 }
 
@@ -106,6 +111,6 @@ export async function deleteNote(noteId: string, _userId?: string): Promise<Acti
   }
 
   const { error } = await admin.from('classroom_notes').delete().eq('id', noteId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
   return { success: true, message: 'Note deleted.' };
 }

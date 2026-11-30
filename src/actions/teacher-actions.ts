@@ -1,8 +1,10 @@
 'use server';
 
 import { createServiceRoleClient } from '@/lib/supabase';
-import { requireRole, pinToSelf, assertClassAccess, type Caller } from '@/lib/auth-guard';
-import { periodFromStartTime } from '@/lib/utils';
+import { requireRole, pinToSelf, type Caller } from '@/lib/auth-guard';
+import { todayInInstitution } from '@/lib/utils';
+import { TEACHER_CLASSES_SELECT, buildTeacherSchedule, classLabel } from '@/lib/schedules';
+import { rosterQuery, mapRoster, loadClassRow, assertClassRowAccess } from '@/lib/class-sheets';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -20,8 +22,6 @@ export interface TeacherClassWithStudents {
 
 const TEACHING_STAFF = ['teacher', 'emp:exam_marks_management'] as const;
 
-const classLabel = (c: any) => `${c?.program || ''} ${c?.branch || ''} ${c?.section || ''}`.trim();
-
 /** Resolves the teachers.id the caller is acting as (teachers are pinned to themselves). */
 async function actingTeacherId(caller: Caller, requestedProfileId: string): Promise<string | null> {
   const profileId = pinToSelf(caller, requestedProfileId);
@@ -32,23 +32,8 @@ async function actingTeacherId(caller: Caller, requestedProfileId: string): Prom
 
 /** Roster of a class: active students matching its program/branch/semester/section. */
 async function rosterFor(admin: any, cls: { program: string; branch: string; semester: number; section: string | null }): Promise<StudentForClass[]> {
-  const { data } = await admin
-    .from('students')
-    .select('id, college_id, section, profiles(full_name, email)')
-    .eq('program', cls.program)
-    .eq('branch', cls.branch)
-    .eq('current_semester', cls.semester)
-    .eq('section', cls.section || 'A')
-    .eq('status', 'Active')
-    .order('college_id')
-    .limit(1000);
-  return (data || []).map((s: any) => ({
-    id: s.id,
-    name: s.profiles?.full_name || 'Unknown',
-    collegeId: s.college_id,
-    email: s.profiles?.email || '',
-    section: s.section || null,
-  }));
+  const { data } = await rosterQuery(admin, cls);
+  return mapRoster(data);
 }
 
 // ── Queries ────────────────────────────────────────────────────────────────────
@@ -75,45 +60,13 @@ export async function getTeacherClasses(teacherProfileId: string) {
   }));
 }
 
-export async function getStudentsForClass(classId: string): Promise<StudentForClass[]> {
-  const caller = await requireRole(...TEACHING_STAFF);
-  await assertClassAccess(caller, classId);
-  const admin = await createServiceRoleClient();
-  const { data: cls } = await admin.from('classes').select('program, branch, semester, section').eq('id', classId).maybeSingle();
-  if (!cls) return [];
-  return rosterFor(admin, cls);
-}
-
 export async function getTeacherSchedule(teacherProfileId: string) {
   const caller = await requireRole(...TEACHING_STAFF);
   const teacherId = await actingTeacherId(caller, teacherProfileId);
   if (!teacherId) return [];
   const admin = await createServiceRoleClient();
-
-  const { data: classes } = await admin
-    .from('classes')
-    .select('id, program, branch, section, course_id, courses(name, code), timetables(id, day_of_week, start_time, room)')
-    .eq('teacher_id', teacherId);
-
-  const out: any[] = [];
-  for (const c of (classes || []) as any[]) {
-    for (const t of c.timetables || []) {
-      out.push({
-        id: t.id,
-        day: t.day_of_week,
-        period: periodFromStartTime(t.start_time),
-        classId: c.id,
-        className: classLabel(c),
-        class: classLabel(c),
-        courseId: c.courses?.code || c.course_id,
-        courseName: c.courses?.name,
-        courseCode: c.courses?.code,
-        room: t.room || null,
-        teacherId: pinToSelf(caller, teacherProfileId),
-      });
-    }
-  }
-  return out;
+  const { data: classes } = await admin.from('classes').select(TEACHER_CLASSES_SELECT).eq('teacher_id', teacherId);
+  return buildTeacherSchedule((classes || []) as any[], pinToSelf(caller, teacherProfileId));
 }
 
 export async function getTeacherAttendanceLogs(teacherProfileId: string): Promise<AttendanceLogEntry[]> {
@@ -134,20 +87,27 @@ export async function getTeacherAttendanceLogs(teacherProfileId: string): Promis
   }));
 }
 
-export async function getAttendanceForSlot(classId: string, date: string, period: number): Promise<Record<string, 'Present' | 'Absent'>> {
+/**
+ * Everything the attendance screen needs for one period, in one call and two
+ * database round trips: the class row (access checked in memory), then the roster
+ * and any attendance already taken, fetched together.
+ */
+export async function getAttendanceSheet(classId: string, date: string, period: number): Promise<{ students: StudentForClass[]; attendance: Record<string, 'Present' | 'Absent'> }> {
   const caller = await requireRole(...TEACHING_STAFF);
-  await assertClassAccess(caller, classId);
   const admin = await createServiceRoleClient();
-  const { data } = await admin
-    .from('attendance')
-    .select('student_id, status')
-    .eq('class_id', classId)
-    .eq('date', date)
-    .eq('period', period)
-    .limit(1000);
-  const result: Record<string, 'Present' | 'Absent'> = {};
-  for (const row of (data || []) as any[]) result[row.student_id] = row.status;
-  return result;
+  const cls = await loadClassRow(admin, classId);
+  if (!cls) return { students: [], attendance: {} };
+  assertClassRowAccess(caller, cls);
+  const validSlot = /^\d{4}-\d{2}-\d{2}$/.test(String(date)) && Number.isInteger(Number(period));
+  const [{ data: roster }, { data: taken }] = await Promise.all([
+    rosterQuery(admin, cls),
+    validSlot
+      ? admin.from('attendance').select('student_id, status').eq('class_id', classId).eq('date', date).eq('period', period).limit(1000)
+      : Promise.resolve({ data: [] }),
+  ]);
+  const attendance: Record<string, 'Present' | 'Absent'> = {};
+  for (const row of (taken || []) as any[]) attendance[row.student_id] = row.status;
+  return { students: mapRoster(roster), attendance };
 }
 
 export async function getTeacherCoursesForMarks(teacherProfileId: string, _session: string): Promise<TeacherCourseOption[]> {
@@ -202,7 +162,7 @@ export async function getTeacherScheduledSessions(teacherProfileId: string): Pro
     else if (row.exam_date && row.exam_date > s.endDate) s.endDate = row.exam_date;
   }
   if (!sessions.has('Others')) {
-    const today = new Date().toISOString();
+    const today = todayInInstitution();
     sessions.set('Others', { name: 'Others', startDate: today, endDate: today });
   }
   return Array.from(sessions.values());

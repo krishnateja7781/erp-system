@@ -8,18 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
-import {
-    ArrowLeft,
-    Search,
-    Filter,
-    CheckCircle,
-    XCircle,
-    AlertTriangle,
-    Users,
-    FileText,
-    Wallet,
-    Percent
-} from "lucide-react";
+import { ArrowLeft, Search, CheckCircle, XCircle, AlertTriangle, Users, Wallet, Percent } from "lucide-react";
 import { getExamById, getTeacherExamStudents, type StudentEligibility } from "@/actions/exam-actions";
 import { getMyTeacherId } from "@/actions/teacher-actions";
 import type { ExamSchedule } from "@/lib/types";

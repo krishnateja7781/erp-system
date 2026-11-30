@@ -2,16 +2,14 @@
 'use client';
 
 import * as React from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from '@/components/ui/button';
-import { Download, Image as ImageIcon, Sparkles, ArrowLeft, CheckCircle, FileText, Palette, Feather } from "lucide-react";
+import { Download, Image as ImageIcon, ArrowLeft, CheckCircle } from "lucide-react";
 import { ResumeDisplay } from '@/components/student/resume-display';
 import { useToast } from '@/hooks/use-toast';
-import { jsPDF } from "jspdf";
-import html2canvas from "html2canvas";
+import { loadPdfTools, safeCanvasScale } from '@/lib/pdf-export';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import * as z from 'zod';
 import { Form } from '@/components/ui/form';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
@@ -150,7 +148,8 @@ export default function ResumeBuilderPage() {
     }
     toast({ title: "Info", description: "Generating PDF..." });
     try {
-      const canvas = await html2canvas(resumeRef.current, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+      const { jsPDF, html2canvas } = await loadPdfTools();
+      const canvas = await html2canvas(resumeRef.current, { scale: safeCanvasScale(resumeRef.current), useCORS: true, backgroundColor: '#ffffff' });
       const imgData = canvas.toDataURL('image/png');
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
       const pdfWidth = pdf.internal.pageSize.getWidth();

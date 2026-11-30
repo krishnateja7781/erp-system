@@ -14,9 +14,9 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
-import { Loader2, UserPlus } from 'lucide-react';
+import { Loader2, UserPlus, Users } from 'lucide-react';
+import { isMinor, AGE_OF_MAJORITY } from '@/lib/privacy/policy';
 import { createStudentAccount, updateStudent } from '@/actions/student-actions';
-import { generatePassword } from '@/lib/utils';
 import type { Student } from '@/lib/types';
 
 const programs = [...PROGRAMS];
@@ -36,15 +36,15 @@ const addStudentFormSchema = z.object({
     const parsedDate = new Date(date);
     return !isNaN(parsedDate.getTime()) && parsedDate < new Date();
   }, { message: "Please enter a valid date of birth (must be in the past)." }),
-  gender: z.enum(["Male", "Female", "Other"], { required_error: "Please select a gender." }),
-  program: z.string({ required_error: "Please select a program." }),
-  branch: z.string({ required_error: "Please select a branch." }),
-  year: z.string({ required_error: "Please select a year." }),
-  semester: z.string({ required_error: "Please select a semester." }),
+  gender: z.enum(["Male", "Female", "Other"], { error: "Please select a gender." }),
+  program: z.string({ error: "Please select a program." }),
+  branch: z.string({ error: "Please select a branch." }),
+  year: z.string({ error: "Please select a year." }),
+  semester: z.string({ error: "Please select a semester." }),
   batch: z.string().min(4, { message: "Batch (e.g., 2024 or 2024-2028) is required." })
     .regex(/^(\d{4}|\d{4}-\d{4})$/, { message: "Batch must be YYYY or YYYY-YYYY format." }),
-  status: z.string({ required_error: "Please select a status." }),
-  type: z.string({ required_error: "Please select student type." }),
+  status: z.string({ error: "Please select a status." }),
+  type: z.string({ error: "Please select student type." }),
   phone: z.string().optional().or(z.literal('')).transform(val => val === '' ? undefined : val),
   address: z.string().optional().or(z.literal('')).transform(val => val === '' ? undefined : val),
   emergencyContactName: z.string().optional().or(z.literal('')).transform(val => val === '' ? undefined : val),
@@ -70,15 +70,23 @@ export function AddStudentDialog({ isOpen, onOpenChange, onSave, initialData }: 
   const [isLoading, setIsLoading] = React.useState(false);
   const isEditMode = !!initialData;
 
-  const form = useForm<z.infer<typeof addStudentFormSchema>>({
+  const form = useForm<z.input<typeof addStudentFormSchema>, unknown, z.output<typeof addStudentFormSchema>>({
     resolver: zodResolver(addStudentFormSchema),
   });
 
-  const { watch, setValue, reset, formState: { errors } } = form;
+  const { watch, setValue, reset } = form;
 
-  const watchedFirstName = watch("firstName");
-  const watchedDob = watch("dob");
   const watchedProgram = watch("program");
+  const watchedDob = watch("dob");
+  // DPDP Act s.9: a student under 18 needs a parent / guardian's verifiable consent, recorded at admission.
+  const needsGuardian = !isEditMode && isMinor(watchedDob);
+  const emptyGuardian = { name: '', relation: '', contact: '', verificationNote: '' };
+  const [guardian, setGuardian] = React.useState(emptyGuardian);
+  const [guardianConfirmed, setGuardianConfirmed] = React.useState(false);
+  React.useEffect(() => {
+    if (isOpen) { setGuardian(emptyGuardian); setGuardianConfirmed(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
   const watchedBranch = watch("branch");
   const watchedBatch = watch("batch");
 
@@ -126,6 +134,13 @@ export function AddStudentDialog({ isOpen, onOpenChange, onSave, initialData }: 
 
 
   async function onSubmit(values: z.infer<typeof addStudentFormSchema>) {
+    if (needsGuardian) {
+      const missing = !guardian.name.trim() || !guardian.relation.trim() || !guardian.contact.trim() || guardian.verificationNote.trim().length < 5;
+      if (missing || !guardianConfirmed) {
+        toast({ variant: 'destructive', title: 'Guardian consent needed', description: `This student is under ${AGE_OF_MAJORITY}. Fill in the parent / guardian consent section and confirm it.` });
+        return;
+      }
+    }
     setIsLoading(true);
     const batchYearOnly = values.batch.split('-')[0];
     const formValues: AddStudentFormValues = { ...values, batch: batchYearOnly };
@@ -135,14 +150,14 @@ export function AddStudentDialog({ isOpen, onOpenChange, onSave, initialData }: 
       if (isEditMode && initialData) {
         result = await updateStudent(initialData.id, formValues);
       } else {
-        result = await createStudentAccount(formValues);
+        result = await createStudentAccount(needsGuardian ? { ...formValues, guardian } : formValues);
       }
 
       if (result.success) {
         toast({
           title: isEditMode ? "Update Successful" : "Student Added Successfully",
-          description: result.message || (isEditMode ? `${values.firstName} ${values.lastName}'s profile has been saved.` : `${values.firstName} ${values.lastName} (ID: ${(result as any).studentId}, Pass: ${(result as any).password}) has been added.`),
-          duration: isEditMode ? 4000 : 8000,
+          description: (isEditMode ? `${values.firstName} ${values.lastName}'s profile has been saved.` : `${values.firstName} ${values.lastName} (ID: ${(result as any).studentId}, Temporary password: ${(result as any).password}) has been added. They must change it at first login.`),
+          duration: isEditMode ? 4000 : 30000,
         });
         onSave();
         onOpenChange(false);
@@ -193,8 +208,9 @@ export function AddStudentDialog({ isOpen, onOpenChange, onSave, initialData }: 
                     name="displayPassword"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Password (Example)</FormLabel>
-                        <FormControl><Input placeholder="Fill name & DOB" {...field} value={generatePassword(watchedFirstName, watchedDob) || 'Fill name & DOB'} readOnly className="bg-muted/50" /></FormControl>
+                        <FormLabel>Password</FormLabel>
+                        <FormControl><Input {...field} readOnly className="bg-muted/50" /></FormControl>
+                        <FormDescription>A random temporary password is shown after saving. The student must change it at first login.</FormDescription>
                       </FormItem>
                     )}
                   />
@@ -228,6 +244,28 @@ export function AddStudentDialog({ isOpen, onOpenChange, onSave, initialData }: 
                 <FormField control={form.control} name="emergencyContactPhone" render={({ field }) => (<FormItem><FormLabel>Phone</FormLabel><FormControl><Input type="tel" placeholder="Contact Phone" {...field} /></FormControl><FormMessage /></FormItem>)} />
                 <FormField control={form.control} name="emergencyContactAddress" render={({ field }) => (<FormItem className="md:col-span-2"><FormLabel>Address</FormLabel><FormControl><Input placeholder="Contact Address" {...field} /></FormControl><FormMessage /></FormItem>)} />
               </div>
+
+              {needsGuardian && (
+                <section aria-labelledby="guardian-consent-heading" className="mt-6 space-y-4 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
+                  <h3 id="guardian-consent-heading" className="flex items-center gap-2 text-lg font-semibold">
+                    <Users className="h-5 w-5 text-amber-600" aria-hidden="true" />Parent / guardian consent *
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    This student is under {AGE_OF_MAJORITY}. Under the DPDP Act their parent or lawful guardian must give verifiable consent
+                    before their data is processed. Record who consented and how you verified it.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
+                    <GuardianInput id="g-name" label="Parent / guardian name" value={guardian.name} onChange={(v) => setGuardian((g) => ({ ...g, name: v }))} />
+                    <GuardianInput id="g-rel" label="Relation (e.g. Father, Mother, Legal guardian)" value={guardian.relation} onChange={(v) => setGuardian((g) => ({ ...g, relation: v }))} />
+                    <GuardianInput id="g-contact" label="Phone or email" value={guardian.contact} onChange={(v) => setGuardian((g) => ({ ...g, contact: v }))} />
+                    <GuardianInput id="g-verify" label="How it was verified" placeholder="e.g. Signed consent form, ID sighted at admission desk" value={guardian.verificationNote} onChange={(v) => setGuardian((g) => ({ ...g, verificationNote: v }))} />
+                  </div>
+                  <label className="flex items-start gap-3 text-sm cursor-pointer">
+                    <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={guardianConfirmed} onChange={(e) => setGuardianConfirmed(e.target.checked)} />
+                    <span>I confirm the parent / guardian was shown the privacy notice and gave their consent, and that I verified their identity.</span>
+                  </label>
+                </section>
+              )}
             </form>
           </Form>
         </div>
@@ -240,5 +278,14 @@ export function AddStudentDialog({ isOpen, onOpenChange, onSave, initialData }: 
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function GuardianInput({ id, label, value, onChange, placeholder }: { id: string; label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <div className="space-y-2">
+      <label htmlFor={id} className="text-sm font-medium">{label}</label>
+      <Input id={id} value={value} placeholder={placeholder} maxLength={id === 'g-verify' ? 500 : 120} onChange={(e) => onChange(e.target.value)} />
+    </div>
   );
 }

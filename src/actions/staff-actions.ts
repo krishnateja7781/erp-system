@@ -1,11 +1,16 @@
 'use server';
 
 import { createServiceRoleClient } from '@/lib/supabase';
-import { authorize, requireRole } from '@/lib/auth-guard';
+import { authorize, requireRole, isUuid } from '@/lib/auth-guard';
 import { fetchAllRows } from '@/lib/db';
 import type { StaffMember, ActionResult } from '@/lib/types';
 import type { AddStaffFormValues } from '@/components/admin/staff/add-staff-dialog';
-import { generatePassword } from '@/lib/utils';
+import { generateTempPassword } from '@/lib/utils';
+import { publicError } from '@/lib/errors';
+import { logAccess } from '@/lib/access-log';
+import { setLoginBlocked, isBlockedStatus } from '@/lib/account-status';
+
+const EMPLOYEE_TYPES = ['fee_management', 'hostel_management', 'student_staff_management', 'exam_marks_management', 'library_management'];
 
 const STAFF_ADMINS = ['emp:student_staff_management'] as const;
 const STAFF_READERS = ['emp:student_staff_management', 'emp:exam_marks_management', 'emp:hostel_management', 'emp:fee_management', 'emp:library_management'] as const;
@@ -72,7 +77,7 @@ export async function createStaffAccount(values: AddStaffFormValues): Promise<Ac
   if (!email || !firstName) return { success: false, error: 'Name and email are required.' };
 
   const admin = await createServiceRoleClient();
-  const generatedPassword = generatePassword(firstName, dob) || `Staff@${Math.random().toString(36).slice(2, 10)}`;
+  const generatedPassword = generateTempPassword();
   const staffName = `${firstName} ${lastName || ''}`.trim();
   // 12-char IDs from the shared SQL generator: TCH26CS00017 (teacher), EMP26FE00003 (employee), ADM26SA00001 (super admin).
   const { data: staffId, error: codeErr } = await admin.rpc('generate_staff_code', {
@@ -87,8 +92,10 @@ export async function createStaffAccount(values: AddStaffFormValues): Promise<Ac
     email: email.trim().toLowerCase(),
     password: generatedPassword,
     email_confirm: true,
+    // Read by src/proxy.ts: the user is sent to /update-password until they change it.
+    app_metadata: { must_change_password: true },
   });
-  if (authError) return { success: false, error: authError.message };
+  if (authError) return { success: false, error: publicError(authError) };
   const userId = authData.user.id;
 
   const { error: profileError } = await admin.from('profiles').insert({
@@ -104,7 +111,7 @@ export async function createStaffAccount(values: AddStaffFormValues): Promise<Ac
   });
   if (profileError) {
     await admin.auth.admin.deleteUser(userId);
-    return { success: false, error: profileError.message };
+    return { success: false, error: publicError(profileError) };
   }
 
   const common = {
@@ -131,7 +138,7 @@ export async function createStaffAccount(values: AddStaffFormValues): Promise<Ac
 
   if (dbError) {
     await admin.auth.admin.deleteUser(userId);
-    return { success: false, error: dbError.message };
+    return { success: false, error: publicError(dbError) };
   }
   return { success: true, staffId, password: generatedPassword };
 }
@@ -139,10 +146,17 @@ export async function createStaffAccount(values: AddStaffFormValues): Promise<Ac
 export async function updateStaff(staffDocId: string, role: string, values: AddStaffFormValues): Promise<ActionResult> {
   const auth = await authorize(...STAFF_ADMINS);
   if (!auth.ok) return { success: false, error: auth.error };
+  if (!isUuid(staffDocId)) return { success: false, error: 'Invalid staff member.' };
+  if (!values?.firstName?.trim()) return { success: false, error: 'First name is required.' };
+  if (values.email && !/^\S+@\S+\.\S+$/.test(values.email.trim())) return { success: false, error: 'Enter a valid email.' };
+  // Department changes are limited to the real departments: never super_admin, never a made-up value.
+  if (role !== 'teacher' && values.employeeType && !EMPLOYEE_TYPES.includes(values.employeeType)) {
+    return { success: false, error: 'Invalid department.' };
+  }
   const admin = await createServiceRoleClient();
   const table = role === 'teacher' ? 'teachers' : 'employees';
 
-  const { data: row } = await admin.from(table).select('profile_id, employee_type').eq('id', staffDocId).maybeSingle();
+  const { data: row } = await admin.from(table).select('profile_id, employee_type, status').eq('id', staffDocId).maybeSingle();
   if (!row) return { success: false, error: 'Staff member not found.' };
   if ((row as any).employee_type === 'super_admin' && auth.caller.role !== 'super_admin') {
     return { success: false, error: 'Only a super admin can edit a super admin.' };
@@ -152,7 +166,7 @@ export async function updateStaff(staffDocId: string, role: string, values: AddS
   if (newEmail) {
     // Keep the login email in sync with the profile email.
     const { error: authErr } = await admin.auth.admin.updateUserById(row.profile_id, { email: newEmail, email_confirm: true });
-    if (authErr) return { success: false, error: authErr.message };
+    if (authErr) return { success: false, error: publicError(authErr) };
   }
 
   const { error: pErr } = await admin.from('profiles').update({
@@ -163,7 +177,7 @@ export async function updateStaff(staffDocId: string, role: string, values: AddS
     phone: values.phone || null,
     dob: values.dob || null,
   }).eq('id', row.profile_id);
-  if (pErr) return { success: false, error: pErr.message };
+  if (pErr) return { success: false, error: publicError(pErr) };
 
   const patch: Record<string, unknown> = {
     department: values.department || null,
@@ -179,14 +193,26 @@ export async function updateStaff(staffDocId: string, role: string, values: AddS
   if (role !== 'teacher' && values.employeeType && (row as any).employee_type !== 'super_admin') patch.employee_type = values.employeeType;
 
   const { error } = await admin.from(table).update(patch).eq('id', staffDocId);
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: publicError(error) };
+  // Status controls sign-in, as for students.
+  if (isBlockedStatus(patch.status) !== isBlockedStatus((row as any).status)) {
+    if (row.profile_id === auth.caller.userId) return { success: false, error: 'You cannot deactivate your own account.' };
+    const accessErr = await setLoginBlocked(row.profile_id, isBlockedStatus(patch.status));
+    if (accessErr) return { success: false, error: accessErr };
+  }
+  await logAccess(auth.caller, 'staff.updated', { type: 'profile', id: row.profile_id });
   return { success: true, message: 'Staff profile updated successfully.' };
 }
 
-/** Deletes a teacher or employee (by their table id) and revokes the login. */
+/**
+ * Soft delete for a teacher or employee (by their table id): status Inactive and
+ * sign-in blocked. Classes, marks they entered, receipts they recorded and other
+ * history stay intact. Reactivate by setting status Active.
+ */
 export async function deleteTeacher(teacherDocId: string): Promise<ActionResult> {
   const auth = await authorize(...STAFF_ADMINS);
   if (!auth.ok) return { success: false, error: auth.error };
+  if (!isUuid(teacherDocId)) return { success: false, error: 'Invalid staff member.' };
   const admin = await createServiceRoleClient();
 
   const [{ data: t }, { data: e }] = await Promise.all([
@@ -200,8 +226,10 @@ export async function deleteTeacher(teacherDocId: string): Promise<ActionResult>
   }
   if (profileId === auth.caller.userId) return { success: false, error: 'You cannot delete your own account.' };
 
-  // auth.users deletion cascades to profiles → teachers/employees; classes.teacher_id is set null.
-  const { error } = await admin.auth.admin.deleteUser(profileId);
-  if (error) return { success: false, error: error.message };
-  return { success: true, message: 'Staff member deleted.' };
+  const accessErr = await setLoginBlocked(profileId, true);
+  if (accessErr) return { success: false, error: accessErr };
+  const { error } = await admin.from(t ? 'teachers' : 'employees').update({ status: 'Inactive' }).eq('id', teacherDocId);
+  if (error) return { success: false, error: publicError(error) };
+  await logAccess(auth.caller, 'staff.deactivated', { type: 'profile', id: profileId });
+  return { success: true, message: 'Staff member deactivated. Sign-in is blocked and their records are kept.' };
 }

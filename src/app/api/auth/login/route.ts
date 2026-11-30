@@ -1,20 +1,34 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
-import { createServiceRoleClient } from '@/lib/supabase'
 import { createClient } from '@supabase/supabase-js'
-import { withinRateLimit } from '@/lib/rate-limit'
+import { withinRateLimit, clientIp } from '@/lib/rate-limit'
+
+// One message for every failure, so a response never reveals whether an account exists.
+const INVALID = 'Invalid email or password.'
 
 export async function POST(request: NextRequest) {
-  const body = await request.json()
-  const { email, password } = body
+  const body = await request.json().catch(() => null)
+  const email = body?.email
+  const password = body?.password
 
-  if (!email || !password) {
+  if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
     return NextResponse.json({ error: 'Email and password are required.' }, { status: 400 })
+  }
+  // 254 = longest valid email address; 72 = bcrypt's input limit.
+  if (email.length > 254 || password.length > 72) {
+    return NextResponse.json({ error: INVALID }, { status: 401 })
   }
 
   // Brute-force protection: per network and per account.
-  const normalizedEmail = String(email).trim().toLowerCase()
-  if (!(await withinRateLimit('login', 30, 600)) || !(await withinRateLimit('login-email', 10, 600, normalizedEmail))) {
+  const normalizedEmail = email.trim().toLowerCase()
+  const ip = await clientIp()
+  const userAgent = (request.headers.get('user-agent') || '').slice(0, 300)
+  // Both limits are checked at the same time: one database round trip instead of two.
+  const [networkOk, accountOk] = await Promise.all([
+    withinRateLimit('login', 30, 600),
+    withinRateLimit('login-email', 10, 600, normalizedEmail),
+  ])
+  if (!networkOk || !accountOk) {
     return NextResponse.json({ error: 'Too many sign-in attempts. Please wait a few minutes and try again.' }, { status: 429 })
   }
 
@@ -44,15 +58,14 @@ export async function POST(request: NextRequest) {
 
   // Sign in
   const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
-    email: email.trim().toLowerCase(),
+    email: normalizedEmail,
     password,
   })
 
   if (authError || !authData?.user) {
-    return NextResponse.json(
-      { error: authError?.message || 'Invalid email or password.' },
-      { status: 401 }
-    )
+    // Supabase's own messages (e.g. "Email not confirmed") would confirm the account exists.
+    if (authError && authError.code !== 'invalid_credentials') console.warn('[login] sign-in refused:', authError.code || authError.message)
+    return NextResponse.json({ error: INVALID }, { status: 401 })
   }
 
   // Read the profile to get the role for client-side redirect decision
@@ -84,16 +97,17 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  // Record the sign-in (admin dashboard "recent logins"); never block login on it.
-  await adminSupabase
-    .from('login_events')
-    .insert({
+  // Record the sign-in (admin dashboard "recent logins") AFTER the response is sent:
+  // it must never slow down or block the login itself.
+  after(async () => {
+    const { error } = await adminSupabase.from('login_events').insert({
       user_id: authData.user.id,
       role: profile.role,
-      ip_address: (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || null,
-      user_agent: (request.headers.get('user-agent') || '').slice(0, 300) || null,
+      ip_address: ip === 'unknown' ? null : ip,
+      user_agent: userAgent || null,
     })
-    .then(({ error }) => { if (error) console.error('[login] could not record login event:', error.message) })
+    if (error) console.error('[login] could not record login event:', error.message)
+  })
 
   // Return the role so the client can decide where to redirect
   // The session cookies are already set in `response.cookies` above

@@ -18,9 +18,9 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Search, X } from "lucide-react";
-import Link from 'next/link';
 import { PageHeaderActions } from '@/components/layout/layout-context';
 import { ClassroomSummaryDialog } from '@/components/admin/classes/classroom-summary-dialog';
+import { LinkClassroomDialog } from '@/components/admin/classes/link-classroom-dialog';
 
 const programs = ["All", ...PROGRAMS];
 const years = ["All", "1", "2", "3", "4", "5"];
@@ -49,6 +49,7 @@ export default function AdminClassesPage() {
     const [isLoading, setIsLoading] = React.useState(true);
     const [isAddDialogOpen, setIsAddDialogOpen] = React.useState(false);
     const [isEditDialogOpen, setIsEditDialogOpen] = React.useState(false);
+    const [linkTarget, setLinkTarget] = React.useState<ClassUI | null>(null);
     const [selectedClassForEdit, setSelectedClassForEdit] = React.useState<ClassUI | null>(null);
     const [isSummaryOpen, setIsSummaryOpen] = React.useState(false);
     const [summaryTarget, setSummaryTarget] = React.useState<{ classroomId: string; classroomName: string; courseName: string; section: string } | null>(null);
@@ -281,6 +282,7 @@ export default function AdminClassesPage() {
                                                     <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8"><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
                                                     <DropdownMenuContent align="end">
                                                         <DropdownMenuItem onClick={() => handleOpenEditDialog(cls)}><UserCog className="mr-2 h-4 w-4" /> Edit Teacher</DropdownMenuItem>
+                                                        <DropdownMenuItem onClick={() => setLinkTarget(cls)}><Link2 className="mr-2 h-4 w-4" /> {cls.classroomId ? 'Change Classroom' : 'Link Classroom'}</DropdownMenuItem>
                                                         <DropdownMenuSeparator />
                                                         <AlertDialogTrigger asChild>
                                                             <DropdownMenuItem className="text-destructive" onSelect={(e) => e.preventDefault()}><Trash2 className="mr-2 h-4 w-4" /> Delete</DropdownMenuItem>
@@ -312,6 +314,7 @@ export default function AdminClassesPage() {
             </Card>
 
             <AddClassDialog isOpen={isAddDialogOpen} onOpenChange={setIsAddDialogOpen} onClassAdded={loadData} />
+            <LinkClassroomDialog target={linkTarget} onClose={() => setLinkTarget(null)} onSaved={loadData} />
             {selectedClassForEdit && <EditTeacherDialog
                 isOpen={isEditDialogOpen}
                 onOpenChange={setIsEditDialogOpen}

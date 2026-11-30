@@ -1,4 +1,5 @@
 'use client';
+import { todayInInstitution } from '@/lib/utils';
 
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -12,9 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, UserPlus } from 'lucide-react';
 import { createStaffAccount, updateStaff } from '@/actions/staff-actions';
-import { generatePassword } from '@/lib/utils';
 import { previewStaffId } from '@/lib/academic-codes';
-import type { StaffMember, EmployeeType } from '@/lib/types';
+import type { StaffMember } from '@/lib/types';
 
 const programs = ["B.Tech", "MBA", "MCA", "Law", "MBBS", "B.Sc", "B.Com", "General Admin", "Other"];
 const departments: Record<string, string[]> = {
@@ -50,7 +50,7 @@ const addStaffFormSchema = z.object({
   department: z.string().optional(),
   position: z.string().optional(),
   employeeType: z.string().optional(),
-  status: z.string({ required_error: "Please select a status." }),
+  status: z.string({ error: "Please select a status." }),
   phone: z.string().optional().or(z.literal('')).transform(val => val === '' ? undefined : val),
   officeLocation: z.string().optional().or(z.literal('')).transform(val => val === '' ? undefined : val),
   qualifications: z.string().optional().or(z.literal('')).transform(val => val === '' ? undefined : val),
@@ -92,14 +92,14 @@ export function AddStaffDialog({ isOpen, onOpenChange, onStaffAdded, initialData
   const [currentDepartments, setCurrentDepartments] = React.useState<string[]>([]);
   const isEditMode = !!initialData;
 
-  const form = useForm<z.infer<typeof addStaffFormSchema>>({
+  const form = useForm<z.input<typeof addStaffFormSchema>, unknown, z.output<typeof addStaffFormSchema>>({
     resolver: zodResolver(addStaffFormSchema),
     defaultValues: {
       firstName: '',
       lastName: '',
       email: '',
       dob: '',
-      dateOfJoining: new Date().toISOString().split('T')[0],
+      dateOfJoining: todayInInstitution(),
       role: mode,
       programAssociation: undefined,
       department: undefined,
@@ -115,9 +115,7 @@ export function AddStaffDialog({ isOpen, onOpenChange, onStaffAdded, initialData
     },
   });
 
-  const { watch, setValue, formState: { errors } } = form;
-  const watchedFirstName = watch("firstName");
-  const watchedDob = watch("dob");
+  const { watch, setValue } = form;
   const watchedDoj = watch("dateOfJoining");
   const watchedProgramAssociation = watch("programAssociation");
   const watchedDepartment = watch("department");
@@ -155,7 +153,7 @@ export function AddStaffDialog({ isOpen, onOpenChange, onStaffAdded, initialData
       } else {
         form.reset({
           firstName: '', lastName: '', email: '', dob: '',
-          dateOfJoining: new Date().toISOString().split('T')[0],
+          dateOfJoining: todayInInstitution(),
           role: mode, programAssociation: undefined, department: undefined,
           employeeType: undefined, position: '', status: "Active",
           phone: '', officeLocation: '', qualifications: '', specialization: '',
@@ -167,25 +165,6 @@ export function AddStaffDialog({ isOpen, onOpenChange, onStaffAdded, initialData
 
   React.useEffect(() => {
     if (isEditMode) return;
-    if (watchedFirstName && watchedDob) {
-      const pwd = generatePassword(watchedFirstName, watchedDob);
-      if (pwd) setValue("displayPassword", pwd);
-      else setValue("displayPassword", "Invalid DOB");
-    } else {
-      setValue("displayPassword", "Fill Name & DOB");
-    }
-  }, [watchedFirstName, watchedDob, setValue, isEditMode]);
-
-  React.useEffect(() => {
-    if (isEditMode) return;
-    let dojYearCode = "XX";
-    if (watchedDoj) {
-      try {
-        const yearMatch = new Date(watchedDoj).getFullYear().toString().substring(2);
-        if (yearMatch) dojYearCode = yearMatch;
-      } catch (e) { /* ignore invalid date */ }
-    }
-
     if (watchedDoj && (mode !== 'teacher' || watchedDepartment)) {
       setValue("displayStaffId", `${previewStaffId(mode, watchedDepartment, watchedEmployeeType, watchedDoj)} (next serial assigned on save)`);
     } else {
@@ -208,8 +187,8 @@ export function AddStaffDialog({ isOpen, onOpenChange, onStaffAdded, initialData
       if (result.success) {
         toast({
           title: isEditMode ? "Update Successful" : "Staff Added Successfully",
-          description: result.message || (isEditMode ? `${values.firstName} ${values.lastName}'s profile has been updated.` : `${values.firstName} ${values.lastName} (ID: ${result.staffId}) has been added. Password: ${result.password}. They will need to verify their email upon first login.`),
-          duration: isEditMode ? 4000 : 8000,
+          description: result.message || (isEditMode ? `${values.firstName} ${values.lastName}'s profile has been updated.` : `${values.firstName} ${values.lastName} (ID: ${result.staffId}) has been added. Temporary password: ${result.password} (they must change it at first sign-in).`),
+          duration: isEditMode ? 4000 : 30000,
         });
         onStaffAdded();
         onOpenChange(false);
@@ -243,7 +222,7 @@ export function AddStaffDialog({ isOpen, onOpenChange, onStaffAdded, initialData
                     <FormItem><FormLabel>Staff ID (Example)</FormLabel><FormControl><Input placeholder="Auto-generated" {...field} readOnly className="bg-muted/50" /></FormControl><FormDescription>The final ID will have a unique serial number.</FormDescription></FormItem>
                   )} />
                   <FormField control={form.control} name="displayPassword" render={({ field }) => (
-                    <FormItem><FormLabel>Password (Example)</FormLabel><FormControl><Input placeholder="Fill name & DOB" {...field} readOnly className="bg-muted/50" /></FormControl><FormDescription>Generated from Name + DOB.</FormDescription></FormItem>
+                    <FormItem><FormLabel>Password</FormLabel><FormControl><Input {...field} readOnly className="bg-muted/50" /></FormControl><FormDescription>A random temporary password is shown after saving. They must change it at first login.</FormDescription></FormItem>
                   )} />
                 </div>
               )}

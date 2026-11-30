@@ -1,52 +1,29 @@
 
 'use client';
-import Link from 'next/link';
+import Link from '@/components/app-link';
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import * as React from 'react';
-import { AlertTriangle, CheckCircle, Loader2, BookOpen } from "lucide-react";
+import { AlertTriangle, CheckCircle, BookOpen } from "lucide-react";
 import { fetchStudentBacklogs, getMyStudentProfile } from "@/actions/student-actions";
 import { getStudentMarksForDisplay, type SemesterMarksData, type CourseMark } from "@/actions/marks-actions";
+import { calculateCGPA, gradePoint } from "@/lib/grading";
 
 type BacklogEntry = { courseCode: string | null; courseName: string | null; semesterAttempted: number | null; status: 'Active' | 'Cleared' | null; gradeAchieved: string | null; failCount?: number; };
 
-const getGradePoint = (grade: string | null): number | null => {
-    if (!grade || grade === 'N/A' || grade === '-') return null;
-    switch (grade.toUpperCase()) {
-        case 'O': return 10; case 'A+': return 9; case 'A': return 8; case 'B+': return 7;
-        case 'B': return 6; case 'C+': return 5; case 'C': return 4; case 'P': return 3;
-        case 'FAIL': return 0; default: return null;
-    }
-};
+/** Grade points come from the shared scale (src/lib/grading.ts): F counts as 0, ungraded courses are skipped. */
+const calculateSGPA = (courses: CourseMark[]): number | null =>
+    calculateCGPA(courses.map((c) => ({ grade: c.grade, credits: typeof c.credits === 'number' ? c.credits : null })));
 
-const calculateSGPA = (courses: CourseMark[]): number | null => {
-    let totalCreditPoints = 0; let totalCreditsAttempted = 0;
-    courses.forEach((course) => {
-        if (course.credits && typeof course.credits === 'number' && course.credits > 0) {
-            const gradePoint = getGradePoint(course.grade);
-            if (gradePoint !== null) { totalCreditPoints += gradePoint * course.credits; totalCreditsAttempted += course.credits; }
-        }
-    });
-    if (totalCreditsAttempted === 0) return null;
-    return parseFloat((totalCreditPoints / totalCreditsAttempted).toFixed(2));
-};
+/** CGPA over every graded course, failed ones included at 0 points (same rule as the semester GPA). */
+const calculateOverallCGPA = (allSemesterData: SemesterMarksData[]): number | null =>
+    calculateSGPA(allSemesterData.flatMap((semester) => semester.courses));
 
-const calculateCGPA = (allSemesterData: SemesterMarksData[]): number | null => {
-    let totalCreditPoints = 0; let totalCreditsEarned = 0;
-    allSemesterData.forEach((semester) => {
-        semester.courses.forEach((course) => {
-            if (course.credits && typeof course.credits === 'number' && course.credits > 0) {
-                const gradePoint = getGradePoint(course.grade);
-                if (gradePoint !== null && gradePoint >= 3) { totalCreditPoints += gradePoint * course.credits; totalCreditsEarned += course.credits; }
-            }
-        });
-    });
-    if (totalCreditsEarned === 0) return null;
-    return parseFloat((totalCreditPoints / totalCreditsEarned).toFixed(2));
-};
+/** Credits count as earned only for a passing grade (P or better). */
+const isPassed = (grade: string | null | undefined) => { const gp = gradePoint(grade); return gp !== null && gp > 0; };
 
 export default function StudentMarksPage() {
     const [marksData, setMarksData] = React.useState<SemesterMarksData[]>([]);
@@ -74,7 +51,7 @@ export default function StudentMarksPage() {
     }, []);
 
     const validSemesters = React.useMemo(() => marksData.filter((s) => s && s.semester).sort((a, b) => (b.semester || 0) - (a.semester || 0)), [marksData]);
-    const calculatedCGPA = React.useMemo(() => calculateCGPA(marksData), [marksData]);
+    const calculatedCGPA = React.useMemo(() => calculateOverallCGPA(marksData), [marksData]);
     const activeBacklogs = React.useMemo(() => backlogData.filter((b) => b.status === 'Active'), [backlogData]);
     const clearedBacklogs = React.useMemo(() => backlogData.filter((b) => b.status === 'Cleared'), [backlogData]);
 
@@ -84,7 +61,7 @@ export default function StudentMarksPage() {
         if (['O', 'A+', 'A'].includes(upperGrade)) return "default";
         if (['B+', 'B'].includes(upperGrade)) return "secondary";
         if (['C+', 'C', 'P'].includes(upperGrade)) return "outline";
-        if (upperGrade === 'FAIL') return "destructive";
+        if (upperGrade === 'F' || upperGrade === 'FAIL') return "destructive";
         return "outline";
     };
 
@@ -132,7 +109,7 @@ export default function StudentMarksPage() {
                         <CardTitle className="text-4xl font-bold">
                             {marksData.reduce((total, sem) =>
                                 total + sem.courses.reduce((s, c) =>
-                                    s + (c.grade && c.grade !== 'FAIL' && c.grade !== 'N/A' ? (c.credits || 0) : 0), 0)
+                                    s + (isPassed(c.grade) ? (c.credits || 0) : 0), 0)
                                 , 0)}
                         </CardTitle>
                     </CardHeader>
